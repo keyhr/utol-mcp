@@ -227,7 +227,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             title: a.title,
             kind: a.kind,
             dueAt: a.dueAt,
+            statusText: a.statusText,
             submitted: a.submitted,
+            noSubmission: a.noSubmission,
             contentsId: a.contentsId,
             url: a.url,
           })),
@@ -243,7 +245,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "list_assignments",
     "全科目を横断した課題・テストの一覧と締切を取得する" +
       "（宿題・レポート・課題・小テスト・提出物・やること・締切・期限・deadline・todo）。" +
-      "各課題の title・courseName・kind（assignment/test/questionnaire）・dueAt・submitted・contentsId・url を返す。ログイン必須。" +
+      "各課題の title・courseName・kind（assignment/test/questionnaire）・dueAt・statusText（画面の表示）・submitted・noSubmission・contentsId・url を返す。ログイン必須。" +
       "特定コース単位は get_course、個別課題の詳細（本文・添付）は get_assignment。",
     { refresh: z.boolean().optional().describe("true でキャッシュを無視して再取得") },
     async ({ refresh }, extra) => {

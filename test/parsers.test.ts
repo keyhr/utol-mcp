@@ -122,10 +122,11 @@ describe("parseCourse", () => {
         title: "講義アンケート",
         kind: "questionnaire",
         dueAt: "2026-10-05T00:00:00+09:00",
+        statusText: "提出済み",
         submitted: true,
         contentsType: "3",
         contentsId: "103",
-        noSubmission: null,
+        noSubmission: false,
         url: "https://utol.ecc.u-tokyo.ac.jp/lms/course/surveys/take?idnumber=sample-course&surveyId=103",
       },
     ]);

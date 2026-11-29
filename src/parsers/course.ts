@@ -6,7 +6,7 @@ import type {
   Material,
 } from "../schemas/index.js";
 import { normalizeJstDateTime } from "../util/datetime.js";
-import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
+import { absoluteUrl, cleanText, extractIdnumber, load, parseSubmissionStatus } from "./util.js";
 
 /**
  * コース詳細ページ（/lms/course?idnumber=...、コーストップ）を抽出する。
@@ -74,10 +74,9 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
       dueAt: normalizeJstDateTime(
         cleanText($row.find(".course-view-report-time-end").first().text()),
       ),
-      submitted: inferSubmitted(cleanText($row.find(".course-view-report-status").first().text())),
+      ...parseSubmissionStatus($row.find(".course-view-report-status").first().text()),
       contentsType: "1",
       contentsId: reportId,
-      noSubmission: null,
       url: absoluteUrl(href),
     });
   });
@@ -96,10 +95,9 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
       title,
       kind: "test",
       dueAt: normalizeJstDateTime(cleanText($row.find("[class*='time-end'], [class*='deadline']").first().text())),
-      submitted: inferSubmitted(cleanText($row.find("[class*='status']").first().text())),
+      ...parseSubmissionStatus($row.find("[class*='status']").first().text()),
       contentsType: "2",
       contentsId: examId,
-      noSubmission: null,
       url: absoluteUrl(href),
     });
   });
@@ -120,10 +118,9 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
       kind: "questionnaire",
       // 回答期間の2番目の span が終了日時。
       dueAt: normalizeJstDateTime($row.find(".course-view-questionnaire-period > span").eq(1).text()),
-      submitted: inferSubmitted(cleanText($row.find(".course-view-questionnaire-submission-status").text())),
+      ...parseSubmissionStatus($row.find(".course-view-questionnaire-submission-status").text()),
       contentsType: "3",
       contentsId: surveyId,
-      noSubmission: null,
       url: absoluteUrl(href),
     });
   });
@@ -153,13 +150,6 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
     syllabusUrl: absoluteUrl($("#course_syllabus_link").attr("href")) ?? null,
     url: `${UTOL_ORIGIN}${UTOL_PATHS.course}?idnumber=${encodeURIComponent(idnumber)}`,
   };
-}
-
-function inferSubmitted(text: string): boolean | null {
-  if (!text) return null;
-  if (/提出済|回答済|提出完了|受付完了/.test(text)) return true;
-  if (/未提出|未回答/.test(text)) return false;
-  return null;
 }
 
 /** 受講登録に必要なフォーム情報。登録可能なコースページにのみ存在する。 */
