@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "playwright";
-import { minRequestIntervalMs, utolUrl, UTOL_ORIGIN } from "../config.js";
-import { AccessBoundaryError, NotAuthenticatedError } from "../errors.js";
+import { minRequestIntervalMs, utolUrl, UTOL_ORIGIN, UTOL_PATHS } from "../config.js";
+import { AccessBoundaryError, NotAuthenticatedError, UtolError } from "../errors.js";
 import { launchContext, establishSession } from "./session.js";
 
 /**
@@ -69,16 +69,17 @@ export class UtolClient {
   }
 
   /**
-   * セッションを保証する。未確立なら（サイレント SSO を含めて）確立を試みる。
+   * セッションを保証して認証済みのページを返す。未確立ならサイレント SSO を試みる。
    * 対話が必要な場合は establishSession が false を返し、NotAuthenticatedError を投げる。
    */
-  private async ensureAuth(): Promise<void> {
-    if (this.authed) return;
+  private async ensureAuth(): Promise<Page> {
+    if (this.authed && this.page) return this.page;
     const context = await this.ensureContext();
     if (!this.page) this.page = context.pages()[0] ?? (await context.newPage());
     const ok = await establishSession(this.page);
     if (!ok) throw new NotAuthenticatedError();
     this.authed = true;
+    return this.page;
   }
 
   /** リクエストを直列化し、最小間隔を空けて実行する。 */
@@ -155,6 +156,29 @@ export class UtolClient {
           .catch(() => {});
       }
       return await this.page.content();
+    });
+  }
+
+  /** コーストップ上で選んだお知らせを開き、Quill が描画した本文を取得する。 */
+  async readAnnouncement(idnumber: string, contentId: string): Promise<{ title: string; body: string }> {
+    return this.schedule(async () => {
+      const page = await this.ensureAuth();
+      const path = `${UTOL_PATHS.course}?idnumber=${encodeURIComponent(idnumber)}`;
+      await page.goto(utolUrl(path), { waitUntil: "domcontentloaded" });
+      if (looksLikeLoginPage(page.url(), "")) throw new NotAuthenticatedError();
+
+      // コース内に表示されたリンクだけを開く。時間割も同じ ID でお知らせを参照する。
+      const link = page.locator(
+        `#informationList a.course-view-information-name[onclick="InfoDetailCourseTop(event,${contentId});"]`,
+      );
+      if (await link.count() === 0) {
+        throw new UtolError("指定されたお知らせがコース内に見つかりません。");
+      }
+      await link.click();
+      const detail = page.locator("#info_preview_coursetop");
+      const body = await detail.locator("#topInofrmationDetailParts .ql-editor").innerText({ timeout: 10000 });
+      const title = await detail.locator("#osiraseTitle").innerText({ timeout: 10000 });
+      return { title: title.trim(), body: body.trim() };
     });
   }
 

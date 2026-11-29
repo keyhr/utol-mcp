@@ -13,6 +13,7 @@
 - `auth_status` — 引数なし。ログイン状態。
 - `list_courses` — `refresh?`。受講中の講義。
 - `get_course` — `idnumber`, `refresh?`。講義詳細（お知らせ/教材/課題）。※受講登録済みのみ。
+- `get_announcement` — `idnumber`, `contentId`。受講登録中のお知らせ1件の件名と本文。`list_announcements` または `get_course` から選んだお知らせの `courseIdnumber` と `contentId` を渡す。
 - `list_assignments` — `refresh?`。全科目横断の課題・締切。
 - `get_assignment` — `idnumber`, `url`。課題詳細（読み取りのみ）。
 - `get_syllabus` — `idnumber`, `syllabusUrl?`。シラバス（UTAS）。受講登録外は `search_courses` の `syllabusUrl` を渡す。
