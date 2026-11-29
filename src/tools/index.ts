@@ -95,7 +95,8 @@ function findToggleTask(
   contentsId: string,
   contentsType?: string,
 ): AssignmentSummary | undefined {
-  const matches = parseTaskList(html).filter(
+  // 一覧表示用の重複排除を省き、元の行数で一意性を確認する。
+  const matches = parseTaskList(html, false).filter(
     (task) =>
       task.courseIdnumber === idnumber &&
       task.contentsId === contentsId &&
@@ -244,7 +245,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             title: a.title,
             kind: a.kind,
             dueAt: a.dueAt,
+            statusText: a.statusText,
             submitted: a.submitted,
+            noSubmission: a.noSubmission,
             contentsId: a.contentsId,
             url: a.url,
           })),
@@ -260,7 +263,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "list_assignments",
     "全科目を横断した課題・テストの一覧と締切を取得する" +
       "（宿題・レポート・課題・小テスト・提出物・やること・締切・期限・deadline・todo）。" +
-      "各課題の title・courseName・kind（assignment/test/questionnaire）・dueAt・submitted・contentsId・url を返す。ログイン必須。" +
+      "各課題の title・courseName・kind（assignment/test/questionnaire）・dueAt・statusText（画面の表示）・submitted・noSubmission・contentsId・url を返す。ログイン必須。" +
       "特定コース単位は get_course、個別課題の詳細（本文・添付）は get_assignment。",
     { refresh: z.boolean().optional().describe("true でキャッシュを無視して再取得") },
     async ({ refresh }, extra) => {
@@ -513,7 +516,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         if (!csrf) throw new UtolError("CSRF トークンを取得できませんでした。");
         const listHtml = await deps.client.getTaskListForCourse(idnumber, csrf);
         const target = findToggleTask(listHtml, idnumber, contentsId, contentsType);
-        if (!target?.contentsType || target.noSubmission === null) {
+        if (!target?.contentsType || target.noSubmission === null || target.submitted === true) {
           throw new UtolError("対象課題の現在の状態を確認できませんでした。コース・種別・項目を確認してください。");
         }
         const resolvedType = target.contentsType;
@@ -549,14 +552,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           noSubmission,
           csrf,
         }).finally(() =>
-          // 結果が不明でも変更済みの可能性があるため、全科目一覧は次の取得時に再構築する。
-          deps.cache.invalidate("tasks:all"),
+          // 応答が得られなくても変更済みの場合があるため、両方の一覧を再取得できるようにする。
+          Promise.all([deps.cache.invalidate("tasks:all"), deps.cache.invalidate(`course:${idnumber}`)]),
         );
         const updated = findToggleTask(updatedHtml, idnumber, contentsId, resolvedType);
         if (updated?.noSubmission == null) {
           throw new UtolError("対象課題の変更後の状態を確認できませんでした。UTOL で現在の状態を確認してください。");
         }
-        if (updated.noSubmission !== noSubmission) {
+        if (updated.noSubmission !== noSubmission || updated.submitted === true) {
           throw new UtolError("対象課題の変更後の状態が指定と一致しません。UTOL で現在の状態を確認してください。");
         }
         await auditWrite({

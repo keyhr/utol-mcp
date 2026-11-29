@@ -22,6 +22,7 @@ vi.mock("../src/config.js", async (importOriginal) => ({
 }));
 
 const target = { idnumber: "2099_TEST_course-a", contentsId: "42", contentsType: "2" };
+const courseCacheKey = `course:${target.idnumber}`;
 const formPage = `<form id="onlineCourseForm"><input name="_csrf" value="test-token"></form>`;
 
 // 状態リンクと非表示のソート値は、課題一覧のフォーム応答と同じ構造。
@@ -73,7 +74,7 @@ describe("set_task_no_submission", () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    await cache.set("tasks:all", ["cached-list"]);
+    await seedCaches();
   });
 
   afterEach(async () => {
@@ -89,6 +90,16 @@ describe("set_task_no_submission", () => {
       name: "set_task_no_submission",
       arguments: { idnumber: target.idnumber, contentsId: target.contentsId, noSubmission, confirm, contentsType },
     });
+  }
+
+  async function seedCaches() {
+    await cache.set("tasks:all", ["cached-list"]);
+    await cache.set(courseCacheKey, { assignments: ["cached-task"] });
+  }
+
+  async function expectCachesInvalidated() {
+    expect(await cache.get("tasks:all")).toBeNull();
+    expect(await cache.get(courseCacheKey)).toBeNull();
   }
 
   async function auditEntries() {
@@ -108,6 +119,7 @@ describe("set_task_no_submission", () => {
     });
 
     for (const noSubmission of [true, false]) {
+      await seedCaches();
       const result = await toggle(noSubmission);
       expect(result.isError).not.toBe(true);
       expect(result.content).toEqual([{ type: "text", text: expect.any(String) }]);
@@ -116,7 +128,7 @@ describe("set_task_no_submission", () => {
         target: { ...target, currentNoSubmission: !noSubmission },
         newNoSubmission: noSubmission,
       });
-      expect(await cache.get("tasks:all")).toBeNull();
+      await expectCachesInvalidated();
     }
 
     expect(post.mock.calls.map(([url, { form }]) => [new URL(url).pathname, form.get("noSubmissionFlag")]))
@@ -153,6 +165,9 @@ describe("set_task_no_submission", () => {
     ["別項目", row("提出不要", target.idnumber, target.contentsType, "43"), true],
     ["表示状態が不明", row("処理中"), false],
     ["要求と異なる", row("未提出"), true],
+    ["提出済みで未提出に戻っていない", row("採点済"), false],
+    ["状態リンクに項目 ID がない", row("提出不要").replace(' data-contentid="42"', ""), true],
+    ["同じ行が重複している", row("提出不要") + row("提出不要"), true],
     ["同じ行に異なる状態がある", row("提出不要") + row("未提出"), true],
   ] as const)("変更後の応答が %s の場合は失敗を返す", async (_reason, html, noSubmission) => {
     post.mockImplementation(async (url) => response(
@@ -165,7 +180,20 @@ describe("set_task_no_submission", () => {
     expect(await auditEntries()).toEqual([
       expect.objectContaining({ result: "error", target: { ...target, noSubmission } }),
     ]);
-    expect(await cache.get("tasks:all")).toBeNull();
+    await expectCachesInvalidated();
+  });
+
+  it("変更リクエストの応答を受け取れなくても両方のキャッシュを無効にする", async () => {
+    post.mockResolvedValueOnce(response("https://utol.ecc.u-tokyo.ac.jp/lms/task", row("未提出")));
+    post.mockRejectedValueOnce(new Error("通信失敗"));
+    expect((await toggle(true)).isError).toBe(true);
+    await expectCachesInvalidated();
+  });
+
+  it("提出済みの行は切り替えない", async () => {
+    post.mockImplementation(async (url) => response(url, row("採点済")));
+    expect((await toggle(true)).isError).toBe(true);
+    expect(post.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(["/lms/task"]);
   });
 
   it("プレビューでは提出不要の現在値を示し、実行や監査記録に進まない", async () => {
@@ -180,6 +208,7 @@ describe("set_task_no_submission", () => {
     expect(post.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(["/lms/task"]);
     await expect(auditEntries()).rejects.toMatchObject({ code: "ENOENT" });
     expect(await cache.get("tasks:all")).toEqual(["cached-list"]);
+    expect(await cache.get(courseCacheKey)).toEqual({ assignments: ["cached-task"] });
   });
 
   it("同じ項目 ID の種別が複数ある場合は指定された種別だけを扱う", async () => {
