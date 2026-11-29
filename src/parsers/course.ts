@@ -8,6 +8,8 @@ import type {
 import { normalizeJstDateTime } from "../util/datetime.js";
 import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
 
+export const COURSE_ANNOUNCEMENT_ONCLICK = /^\s*InfoDetailCourseTop\s*\(\s*event\s*,\s*(\d+)\s*\)\s*(?:;|$)/;
+
 /**
  * コース詳細ページ（/lms/course?idnumber=...、コーストップ）を抽出する。
  *
@@ -110,7 +112,7 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
     const title = cleanText($link.text());
     if (!title) return;
     // 時間割ヘッダーの data1 と同じお知らせ ID がコース内ではクリック処理に入る。
-    const contentId = $link.attr("onclick")?.match(/InfoDetailCourseTop\(event,(\d+)\)/)?.[1] ?? null;
+    const contentId = ($link.attr("onclick") ?? "").match(COURSE_ANNOUNCEMENT_ONCLICK)?.[1] ?? null;
     announcements.push({
       title,
       postedAt: normalizeJstDateTime(cleanText($row.find("[class*='date'], [class*='update']").first().text())),

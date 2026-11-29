@@ -252,6 +252,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         assertToolAllowed("get_announcement", extra);
         await assertEnrolled(deps, idnumber);
         const detail = await deps.client.readAnnouncement(idnumber, contentId);
+        if (!detail) throw new UtolError("指定されたお知らせがヘッダーにもコース内にも見つかりません。");
         return ok({ courseIdnumber: idnumber, contentId, ...detail });
       } catch (err) {
         return fail(err);

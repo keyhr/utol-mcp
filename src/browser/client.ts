@@ -1,7 +1,9 @@
 import type { BrowserContext, Page } from "playwright";
 import { minRequestIntervalMs, utolUrl, UTOL_ORIGIN, UTOL_PATHS } from "../config.js";
-import { AccessBoundaryError, NotAuthenticatedError, UtolError } from "../errors.js";
+import { AccessBoundaryError, NotAuthenticatedError } from "../errors.js";
 import { launchContext, establishSession } from "./session.js";
+import { COURSE_ANNOUNCEMENT_ONCLICK } from "../parsers/course.js";
+import { HEADER_ANNOUNCEMENT_LINK } from "../parsers/header.js";
 
 /**
  * UTAS で取得を許可する URL のガードレール（シラバス参照フローのみ）。
@@ -159,22 +161,33 @@ export class UtolClient {
     });
   }
 
-  /** コーストップ上で選んだお知らせを開き、Quill が描画した本文を取得する。 */
-  async readAnnouncement(idnumber: string, contentId: string): Promise<{ title: string; body: string }> {
+  /** 時間割と共通のヘッダー、またはコース内に掲載されたお知らせの本文を読む。 */
+  async readAnnouncement(idnumber: string, contentId: string): Promise<{ title: string; body: string } | null> {
     return this.schedule(async () => {
       const page = await this.ensureAuth();
       const path = `${UTOL_PATHS.course}?idnumber=${encodeURIComponent(idnumber)}`;
       await page.goto(utolUrl(path), { waitUntil: "domcontentloaded" });
       if (looksLikeLoginPage(page.url(), "")) throw new NotAuthenticatedError();
 
-      // コース内に表示されたリンクだけを開く。時間割も同じ ID でお知らせを参照する。
-      const link = page.locator(
-        `#informationList a.course-view-information-name[onclick="InfoDetailCourseTop(event,${contentId});"]`,
-      );
-      if (await link.count() === 0) {
-        throw new UtolError("指定されたお知らせがコース内に見つかりません。");
-      }
-      await link.click();
+      const requested = await page.locator("html").evaluate((root, { idnumber, contentId, headerLink, courseOnclick }) => {
+        const course = root.querySelector("#courseTopForm input[name=idnumber]");
+        if (course?.value !== idnumber) return false;
+
+        // どちらの一覧も、指定コースとお知らせ ID の組で照合する。
+        const inHeader = [...root.querySelectorAll(headerLink)].some((link) =>
+          link.getAttribute("data1") === contentId && link.getAttribute("data2") === idnumber,
+        );
+        const courseLinks = root.querySelectorAll("#informationList .course-result-list a.course-view-information-name");
+        const inCourse = [...courseLinks]
+          .some((link) => (link.getAttribute("onclick") ?? "").match(courseOnclick)?.[1] === contentId);
+        if (!inHeader && !inCourse) return false;
+
+        // コーストップの詳細 GET は一覧の行を参照せず、フォームと ID で本文を取得する。
+        const site = globalThis as typeof globalThis & { InfoDetailCourseTop(event: Event, id: string): void };
+        site.InfoDetailCourseTop(new Event("click", { cancelable: true }), contentId);
+        return true;
+      }, { idnumber, contentId, headerLink: HEADER_ANNOUNCEMENT_LINK, courseOnclick: COURSE_ANNOUNCEMENT_ONCLICK });
+      if (!requested) return null;
       const detail = page.locator("#info_preview_coursetop");
       const body = await detail.locator("#topInofrmationDetailParts .ql-editor").innerText({ timeout: 10000 });
       const title = await detail.locator("#osiraseTitle").innerText({ timeout: 10000 });
