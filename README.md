@@ -69,7 +69,9 @@ Claude Desktop などの設定ファイルに次を追加します。
 | `search_courses` | コース検索（受講登録外可・公開カタログ情報のみ） | `keyword?`, `teacher?`, `year?` |
 | `get_material` | 教材内容を読む（LLM コンテキストへ取り込む） | `idnumber`, `resourceId`, `mode?` |
 | `download_material` | 教材ファイルをローカルへダウンロード | `idnumber`, `resourceId`, `destPath?` |
-| `list_messages` | メッセージ一覧（メタのみ・本文なし） | `refresh?` |
+| `list_announcements` | 教員・事務からのお知らせ一覧（時間割ヘッダーの吹き出し） | `refresh?` |
+| `list_updates` | 教材・課題の追加や提出など、最近の活動の通知一覧（時間割ヘッダーのベル） | `refresh?` |
+| `list_messages` | 個人宛の問い合わせ・連絡の一覧（メタ情報のみ・本文なし） | `refresh?` |
 | `refresh_cache` | 主要一覧の再取得 | — |
 
 - `get_course` / `get_assignment` / `get_material` / `download_material` は、受講登録中のコースのみ対象です。
