@@ -19,6 +19,7 @@ import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
  *         a.course-view-report-name[href=.../report/submission?idnumber=..&reportId=..],
  *         .course-view-report-time-end（締切）, .course-view-report-status（提出状況）
  *   テスト: #examinationList 内 a.course-view-... (examinationId)
+ *   アンケート: #questionnaireList 内 .course-result-list の回答リンク、回答期間、提出状況
  */
 export function parseCourse(html: string, idnumber: string): CourseDetail {
   const $ = load(html);
@@ -98,6 +99,30 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
       submitted: inferSubmitted(cleanText($row.find("[class*='status']").first().text())),
       contentsType: "2",
       contentsId: examId,
+      noSubmission: null,
+      url: absoluteUrl(href),
+    });
+  });
+
+  // アンケートは見出しとデータ行で名前欄の class を共有するため、データ行に絞る。
+  $("#questionnaireList .course-result-list").each((_, el) => {
+    const $row = $(el);
+    const $a = $row.find("a.course-view-questionnaire-name").first();
+    const title = cleanText($a.text());
+    if (!title) return;
+    const href = $a.attr("href") ?? "";
+    const surveyId = href.match(/surveyId=([^&]+)/)?.[1] ?? null;
+    assignments.push({
+      id: surveyId,
+      courseIdnumber: idnumber,
+      courseName: name,
+      title,
+      kind: "questionnaire",
+      // 回答期間の2番目の span が終了日時。
+      dueAt: normalizeJstDateTime($row.find(".course-view-questionnaire-period > span").eq(1).text()),
+      submitted: inferSubmitted(cleanText($row.find(".course-view-questionnaire-submission-status").text())),
+      contentsType: "3",
+      contentsId: surveyId,
       noSubmission: null,
       url: absoluteUrl(href),
     });
