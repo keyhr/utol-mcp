@@ -77,6 +77,60 @@ describe("parseTaskList", () => {
 });
 
 describe("parseCourse", () => {
+  it("レポート・テストとともにアンケートのデータ行を抽出する", () => {
+    const html = `
+      <title>サンプル講義 | コーストップ</title>
+      <div id="reportList">
+        <div class="course-result-list sortReportBlock">
+          <a class="course-view-report-name" href="/lms/course/report/submission?idnumber=sample-course&amp;reportId=101">レポート</a>
+          <span class="course-view-report-time-end">2026/10/03 17:00</span>
+          <div class="course-view-report-status">未提出</div>
+        </div>
+      </div>
+      <div id="examinationList">
+        <div class="course-result-list">
+          <a href="/lms/course/examination/taketop?idnumber=sample-course&amp;examinationId=102">確認テスト</a>
+        </div>
+      </div>
+      <div id="questionnaireList">
+        <div class="contents-list contents-display-flex contents-tag sp-contents-hidden contents-header-txt">
+          <div class="course-view-questionnaire-name bold-txt">アンケート名</div>
+          <div class="course-view-questionnaire-period bold-txt">回答期間</div>
+          <div class="course-view-questionnaire-open-date bold-txt">結果公開日</div>
+          <div class="course-view-questionnaire-submission-status bold-txt">提出状況</div>
+        </div>
+        <div class="contents-list">
+          <div class="course-result-list contents-display-flex clearfix">
+            <a class="course-view-questionnaire-name bold-txt link-txt" href="/lms/course/surveys/take?idnumber=sample-course&amp;surveyId=103">講義アンケート</a>
+            <div class="course-view-questionnaire-period">
+              <span>2026/10/01 09:00 ～</span>
+              <span>2026/10/04 24:00</span>
+            </div>
+            <div class="course-view-questionnaire-open-date"></div>
+            <div class="course-view-questionnaire-submission-status"><label>提出済み</label></div>
+          </div>
+        </div>
+      </div>`;
+
+    expect(parseCourse(html, "sample-course").assignments).toEqual([
+      expect.objectContaining({ kind: "assignment", id: "101", title: "レポート" }),
+      expect.objectContaining({ kind: "test", id: "102", title: "確認テスト" }),
+      {
+        id: "103",
+        courseIdnumber: "sample-course",
+        courseName: "サンプル講義",
+        title: "講義アンケート",
+        kind: "questionnaire",
+        dueAt: "2026-10-05T00:00:00+09:00",
+        submitted: true,
+        contentsType: "3",
+        contentsId: "103",
+        noSubmission: null,
+        url: "https://utol.ecc.u-tokyo.ac.jp/lms/course/surveys/take?idnumber=sample-course&surveyId=103",
+      },
+    ]);
+  });
+
   // 実 HTML 構造: #materialList .course-result-list.materialCss / #reportList a.course-view-report-name
   it("教材と課題を抽出する", () => {
     const html = `
