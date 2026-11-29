@@ -12,7 +12,7 @@ import { absoluteUrl, cleanText, extractIdnumber, load, parseSubmissionStatus } 
  *   .tasklist-course  -> コース名
  * ヘッダ行（.bold-txt.sortable）は除外する。
  */
-export function parseTaskList(html: string): AssignmentSummary[] {
+export function parseTaskList(html: string, deduplicate = true): AssignmentSummary[] {
   const $ = load(html);
   const results: AssignmentSummary[] = [];
 
@@ -34,7 +34,9 @@ export function parseTaskList(html: string): AssignmentSummary[] {
       cleanText($deadline.find("span").last().text());
 
     const $status = $row.find(".tasklist-status").first();
-    const $statusLink = $status.find("[data-idnumber], [data-contentid]").first();
+    // 切替には、状態欄に識別子が3つそろっている行だけを使う。
+    const $statusLink = $status.find("[data-idnumber][data-contentid][data-contentstype]")
+      .not('[data-idnumber=""], [data-contentid=""], [data-contentstype=""]').first();
     const dataIdnumber = $statusLink.attr("data-idnumber");
     const dataContentId = $statusLink.attr("data-contentid");
     const dataContentsType = $statusLink.attr("data-contentstype");
@@ -45,7 +47,7 @@ export function parseTaskList(html: string): AssignmentSummary[] {
 
     results.push({
       id: extractTaskId(href) ?? dataContentId ?? null,
-      courseIdnumber: extractIdnumber(href) ?? dataIdnumber ?? null,
+      courseIdnumber: dataIdnumber ?? extractIdnumber(href) ?? null,
       courseName,
       title,
       kind: inferKind(href),
@@ -57,7 +59,7 @@ export function parseTaskList(html: string): AssignmentSummary[] {
     });
   });
 
-  return dedupe(results);
+  return deduplicate ? dedupe(results) : results;
 }
 
 /** /lms/task ページから CSRF トークンを抽出する（状態変更 POST に必要）。 */
@@ -87,7 +89,10 @@ function dedupe(items: AssignmentSummary[]): AssignmentSummary[] {
   const seen = new Set<string>();
   const out: AssignmentSummary[] = [];
   for (const it of items) {
-    const key = `${it.courseIdnumber ?? ""}|${it.id ?? ""}|${it.title}`;
+    // 同じ ID でも種別や表示状態が異なる行は一覧に残す。
+    const key = JSON.stringify([
+      it.courseIdnumber, it.contentsType, it.contentsId, it.title, it.noSubmission,
+    ]);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(it);

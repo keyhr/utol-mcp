@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { cacheDir, cacheTtlMs } from "../config.js";
@@ -45,6 +45,10 @@ export class CacheStore {
     } catch (err) {
       logger.warn("キャッシュ保存に失敗", { message: String(err) });
     }
+  }
+
+  async invalidate(key: string): Promise<void> {
+    await rm(this.file(key), { force: true });
   }
 
   /**
