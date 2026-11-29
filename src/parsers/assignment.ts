@@ -1,6 +1,6 @@
 import type { AssignmentDetail, Material } from "../schemas/index.js";
 import { normalizeJstDateTime } from "../util/datetime.js";
-import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
+import { absoluteUrl, cleanText, extractIdnumber, load, parseSubmissionStatus } from "./util.js";
 
 /**
  * 課題詳細ページ（/lms/course/report/submission）を抽出する（読み取りのみ）。
@@ -61,8 +61,13 @@ export function parseAssignment(html: string, courseIdnumber?: string): Assignme
     });
   });
 
-  // 提出状況: ボタンのクラスまたはページテキストから推定
-  const submitted = $(".notSubmit").length > 0 ? false : inferSubmitted($.root().text());
+  // 提出前後で同じボタンが出るため、提出フォーム内の提出状況欄を読む。
+  const $status = $("#reportSubmissionForm div.course-header-detail > .contents-detail")
+    .filter((_, el) =>
+      /^(提出状況|submission status)$/i.test(cleanText($(el).children(".contents-header").text())),
+    )
+    .first()
+    .children(".contents-input-area");
 
   return {
     id: null,
@@ -72,10 +77,9 @@ export function parseAssignment(html: string, courseIdnumber?: string): Assignme
     kind: /テスト|test/i.test(title ?? "") ? "test" : "assignment",
     dueAt: normalizeJstDateTime(dueRaw),
     openAt: normalizeJstDateTime(openRaw),
-    submitted,
+    ...parseSubmissionStatus($status.text()),
     contentsType: null,
     contentsId: null,
-    noSubmission: null,
     description,
     attachments,
     url: null,
@@ -119,10 +123,4 @@ function param(href: string, key: string): string | null {
   } catch {
     return m[1];
   }
-}
-
-function inferSubmitted(text: string): boolean | null {
-  if (/提出済|submitted|受付完了/i.test(text)) return true;
-  if (/未提出|not submitted/i.test(text)) return false;
-  return null;
 }
