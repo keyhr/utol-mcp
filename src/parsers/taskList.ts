@@ -34,19 +34,24 @@ export function parseTaskList(html: string): AssignmentSummary[] {
       cleanText($deadline.find("span").last().text());
 
     const $status = $row.find(".tasklist-status").first();
-    const statusText = cleanText($status.text());
-    const $statusLink = $status.find("[data-idnumber], [data-contentid]").first();
+    // 非表示のソート値を取り除き、画面に表示されるステータスで判定する。
+    const statusText = cleanText($status.clone().find(".contents-hidden").remove().end().text());
+    const $statusLink = $status.find("[data-idnumber][data-contentid][data-contentstype]").first();
     const dataIdnumber = $statusLink.attr("data-idnumber");
     const dataContentId = $statusLink.attr("data-contentid");
     const dataContentsType = $statusLink.attr("data-contentstype");
     // 現在「提出不要」かはステータス文言で判定する
     // （data-nosubmissionflag は現在状態を表さず、onclick 側も未使用のため）。
+    const isUnsubmitted = /^(未提出|未回答)$/.test(statusText);
+    const noSubmission = statusText === "提出不要"
+      ? true
+      : isUnsubmitted || (dataContentsType === undefined && statusText !== "") ? false : null;
 
     const courseName = cleanText($row.find(".tasklist-course").first().text()) || null;
 
     results.push({
       id: extractTaskId(href) ?? dataContentId ?? null,
-      courseIdnumber: extractIdnumber(href) ?? dataIdnumber ?? null,
+      courseIdnumber: dataIdnumber ?? extractIdnumber(href) ?? null,
       courseName,
       title,
       kind: inferKind(href),
@@ -54,7 +59,7 @@ export function parseTaskList(html: string): AssignmentSummary[] {
       submitted: inferSubmitted(statusText),
       contentsType: dataContentsType ?? null,
       contentsId: dataContentId ?? extractTaskId(href) ?? null,
-      noSubmission: /提出不要/.test(statusText) ? true : statusText ? false : null,
+      noSubmission,
       url: absoluteUrl(href),
     });
   });
@@ -95,7 +100,10 @@ function dedupe(items: AssignmentSummary[]): AssignmentSummary[] {
   const seen = new Set<string>();
   const out: AssignmentSummary[] = [];
   for (const it of items) {
-    const key = `${it.courseIdnumber ?? ""}|${it.id ?? ""}|${it.title}`;
+    // 同じ ID でも種別や表示状態が異なれば、照合前にどちらかを落とさない。
+    const key = JSON.stringify([
+      it.courseIdnumber, it.contentsType, it.contentsId, it.title, it.noSubmission,
+    ]);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(it);
