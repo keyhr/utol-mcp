@@ -63,6 +63,7 @@ Claude Desktop などの設定ファイルに次を追加します。
 | `auth_status` | ログイン状態の確認 | — |
 | `list_courses` | 受講登録している講義（時間割）一覧 | `refresh?` |
 | `get_course` | 講義詳細（お知らせ・教材・課題） | `idnumber` |
+| `get_announcement` | 受講中コースのお知らせ1件の件名と本文。`list_announcements` または `get_course` の `announcements` から選択 | `idnumber`（一覧項目の `courseIdnumber`）, `contentId` |
 | `list_assignments` | 全科目横断の課題・テスト一覧と締切 | `refresh?` |
 | `get_assignment` | 課題詳細（読み取りのみ） | `idnumber`, `url` |
 | `get_syllabus` | シラバス（UTAS 参照） | `idnumber`, `syllabusUrl?` |

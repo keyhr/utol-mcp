@@ -13,11 +13,13 @@ import { absoluteUrl, cleanText, load } from "./util.js";
  *      a.header-control-colomn[href=/updateinfo/transition?...]（module/action/url を含む）
  */
 
+export const HEADER_ANNOUNCEMENT_LINK = "#ctrl_menu_info a.header-control-colomn";
+
 /** 吹き出し＝お知らせ一覧。 */
 export function parseHeaderAnnouncements(html: string): Announcement[] {
   const $ = load(html);
   const items: Announcement[] = [];
-  $("#ctrl_menu_info a.header-control-colomn").each((_, el) => {
+  $(HEADER_ANNOUNCEMENT_LINK).each((_, el) => {
     const $a = $(el);
     // 「お知らせ一覧へ」等の遷移リンク（data1 が無い）は除外
     const contentId = $a.attr("data1");
