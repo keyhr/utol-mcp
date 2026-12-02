@@ -19,7 +19,7 @@ import { parseSearchResults } from "../parsers/search.js";
 import { parseAssignment } from "../parsers/assignment.js";
 import type { CourseSummary } from "../schemas/index.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import { extractText, renderPages } from "../util/pdf.js";
+import { extractText, openPdf, renderPages } from "../util/pdf.js";
 import type { Material, MaterialSink } from "./material-sink.js";
 
 export interface ToolDeps {
@@ -358,6 +358,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "get_material",
     "教材ファイルの内容を LLM が読める形式で返す（教材・資料・スライド・レジュメ・講義プリント・配布資料・PDF を読む/要約する/解析する用途）。単一・オンデマンド。" +
       "受講登録済みコースのみ。get_course の materials[].resourceId で対象を指定する。" +
+      "PDF は総ページ数と返却範囲も返す。" +
       "ファイルとして手元に残したい場合は download_material を使う。",
     {
       idnumber: z.string().describe("コースの idnumber"),
@@ -732,20 +733,16 @@ function materialToContent(
   }
 
   if (ext === ".pdf") {
-    if (mode === "image") {
-      const pages = renderPages(buffer);
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify({ ...meta, pages: pages.length, mode: "image" }) },
-          ...pages.map((p) => ({ type: "image" as const, data: p.data, mimeType: p.mimeType })),
-        ],
-      };
-    }
-    const text = extractText(buffer);
+    // 両モードで同じページ数を処理に使い、1 始まりの返却範囲を示す。
+    const { doc, totalPages, pages } = openPdf(buffer);
+    const pageRange = pages > 0 ? { start: 1, end: pages } : null;
+    const body = mode === "image"
+      ? renderPages(doc, pages).map((page) => ({ type: "image" as const, ...page }))
+      : [{ type: "text" as const, text: extractText(doc, pages) }];
     return {
       content: [
-        { type: "text" as const, text: JSON.stringify({ ...meta, mode: "text" }) },
-        { type: "text" as const, text },
+        { type: "text", text: JSON.stringify({ ...meta, mode, totalPages, pages, pageRange }) },
+        ...body,
       ],
     };
   }
