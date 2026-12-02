@@ -82,7 +82,7 @@ export async function runCli(argv: string[]): Promise<void> {
     .command("serve", { isDefault: true })
     .description("MCP サーバーを起動する（既定: stdio、--http で HTTP モード）")
     .option("--http", "Streamable HTTP + OAuth モードで起動")
-    .option("--port <n>", "HTTP ポート（既定 3000）", (v: string) => Number(v))
+    .option("--port <n>", "HTTP ポート（既定 51893）", (v: string) => Number(v))
     .option("--host <h>", "HTTP バインドアドレス（既定 127.0.0.1）")
     .action(async (opts: { http?: boolean; port?: number; host?: string }) => {
       if (opts.http) {
