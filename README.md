@@ -17,40 +17,64 @@
 
 ## セットアップ
 
-### 1. インストールとログイン
+Node.js 20 以上が必要です。
 
 > **配布状態について**
 > 本パッケージは現在 npm に未公開です。リポジトリを取得してローカルでビルドして利用してください。
 
-npx で実行する場合は次のとおりです。
+### 1. インストールとログイン
 
 ```bash
-npx -y utol-mcp login
+git clone https://github.com/keyhr/utol-mcp.git
+cd utol-mcp
+npm install                # 依存関係 + Chromium 取得 + 自動ビルド（dist/）
+node dist/index.js login
 ```
 
-ブラウザが開くので、UTokyo Account でログインしてください。ログインが確認されると、以降の実行で
-再認証が不要になります（セッションは `~/.utol-mcp/` に保存されます）。
+ブラウザが開くので、UTokyo Account でログインしてください。セッションは `~/.utol-mcp/` に保存され、
+保存した SSO セッションを再利用できる間は手動ログインを省略できます（有効期限切れや MFA・アカウント選択を
+求められた場合は、再度 `login` が必要です。詳細は [認証の仕組み](#認証の仕組み) を参照してください）。
 
 > **状態確認・ログアウト**
 > ```bash
-> npx -y utol-mcp auth-status   # ログイン済みか確認
-> npx -y utol-mcp logout        # セッションとキャッシュを削除
+> node dist/index.js auth-status   # ログイン済みか確認
+> node dist/index.js logout        # セッションとキャッシュを削除
 > ```
 
 ### 2. MCP クライアントに登録
 
-Claude Desktop などの設定ファイルに次を追加します。
+Claude Desktop などの設定ファイルに、`dist/index.js` の絶対パスを指定して追加します。
 
 ```json
 {
   "mcpServers": {
-    "utol": { "command": "npx", "args": ["-y", "utol-mcp", "serve"] }
+    "utol": {
+      "command": "node",
+      "args": ["/absolute/path/to/utol-mcp/dist/index.js", "serve"]
+    }
   }
 }
 ```
 
 登録後、クライアントから「今週の課題の締切は？」「〇〇の講義のお知らせを見せて」のように
 自然言語で問い合わせできます。
+
+### 3. HTTP モードで起動する場合（任意）
+
+Streamable HTTP + OAuth モードで起動する場合は、以下の必須環境変数を設定したうえで `serve --http` を実行します（`~/.utol-mcp/.env` での指定にも対応しています）。
+
+- `UTOL_MCP_ISSUER_URL`（必須）: リバースプロキシ等を含む公開 HTTPS URL（例: `https://utol-mcp.example.com`）。未設定だと起動に失敗します。
+- `UTOL_MCP_AUTH_PASSPHRASE`（必須）: OAuth 認可画面で入力するパスフレーズ。未設定だと認可がすべて拒否されます。
+- `UTOL_MCP_HTTP_HOST` / `UTOL_MCP_HTTP_PORT`（任意）: バインド先（既定: `127.0.0.1` / `51893`、`--host` / `--port` オプションでも指定可）。
+
+```bash
+UTOL_MCP_ISSUER_URL="https://utol-mcp.example.com" \
+UTOL_MCP_AUTH_PASSPHRASE="your-strong-passphrase" \
+node dist/index.js serve --http
+```
+
+MCP クライアントからの接続先は `<UTOL_MCP_ISSUER_URL>/mcp`（例: `https://utol-mcp.example.com/mcp`）です。
+運用上の注意は [秘密情報の取り扱い（HTTP モード）](#秘密情報の取り扱いhttp-モード) および [ライセンス](#ライセンス) を参照してください。
 
 ## 提供ツール
 
@@ -68,7 +92,9 @@ Claude Desktop などの設定ファイルに次を追加します。
 | `search_courses` | コース検索（受講登録外可・公開カタログ情報のみ） | `keyword?`, `teacher?`, `year?` |
 | `get_material` | 教材内容を読む（LLM コンテキストへ取り込む） | `idnumber`, `resourceId`, `mode?` |
 | `download_material` | 教材ファイルをローカルへダウンロード | `idnumber`, `resourceId`, `destPath?` |
-| `list_messages` | メッセージ一覧（メタのみ・本文なし） | `refresh?` |
+| `list_announcements` | 教員・事務からのお知らせ一覧（時間割ヘッダーの吹き出し） | `refresh?` |
+| `list_updates` | 教材・課題の追加や提出など、最近の活動の通知一覧（時間割ヘッダーのベル） | `refresh?` |
+| `list_messages` | 個人宛の問い合わせ・連絡の一覧（メタ情報のみ・本文なし） | `refresh?` |
 | `refresh_cache` | 主要一覧の再取得 | — |
 
 - `get_course` / `get_assignment` / `get_material` / `download_material` は、受講登録中のコースのみ対象です。
@@ -80,7 +106,8 @@ Claude Desktop などの設定ファイルに次を追加します。
 ### 書き込み操作
 
 状態を変更する操作です。`confirm:true` が無い場合は実行せずプレビューのみを返し、実行時は
-`~/.utol-mcp/audit.log` に記録が残ります。特に `unregister_course` は受講登録・提出物に影響します。
+`~/.utol-mcp/audit.log` への監査ログ記録を試みます（記録に失敗した場合は警告を出力しますが、
+UTOL 上の変更自体は成功し得ます）。特に `unregister_course` は受講登録・提出物に影響します。
 
 | ツール | 説明 | 可逆性 |
 |---|---|---|
@@ -120,22 +147,14 @@ UTOL のアプリセッションはブラウザ終了時に失われますが、
 
 ## 開発
 
-TypeScript 製です。`npm install` 時の `prepare` スクリプトで `dist/` へ自動ビルドされるため、
-npx でも動作します。ローカルで開発する場合は次のとおりです。
+TypeScript 製です。`npm install` 時の `prepare` スクリプトで `dist/` へ自動ビルドされます。
+ローカルで開発・検証する場合は次のコマンドを利用します。
 
 ```bash
 npm install        # 依存 + Chromium 取得 + 自動ビルド
 npm run build      # 変更を反映する際に再ビルド
 npm test           # パーサ・日時正規化の単体テスト
 npm run typecheck
-
-node dist/index.js login   # ローカルビルドでの実行例
-```
-
-MCP クライアントにローカルビルドを登録する場合は、`serve` を次のように指定します。
-
-```json
-{ "command": "node", "args": ["/absolute/path/to/utol-mcp/dist/index.js", "serve"] }
 ```
 
 実 UTOL に対する主要フロー（ログイン・認証再確立・時間割/課題/講義/シラバス/検索/教材DL）は
