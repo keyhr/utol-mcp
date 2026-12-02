@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { logger } from "./logger.js";
 import { checkAuthStandalone, interactiveLogin, logout } from "./browser/session.js";
 import { UtolClient } from "./browser/client.js";
+import { PACKAGE_VERSION } from "./config.js";
 import { startServer } from "./mcp/server.js";
 
 /**
@@ -17,7 +18,7 @@ export async function runCli(argv: string[]): Promise<void> {
   program
     .name("utol-mcp")
     .description("個人用ローカル実行の UTOL (UTokyo LMS) MCP サーバー")
-    .version("0.1.0");
+    .version(PACKAGE_VERSION);
 
   program
     .command("login")

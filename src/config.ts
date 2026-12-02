@@ -1,5 +1,9 @@
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+// 起動時の作業ディレクトリに依存せず、配布パッケージ自身のバージョンを読む。
+export const { version: PACKAGE_VERSION }: { version: string } = createRequire(import.meta.url)("../package.json");
 
 /**
  * UTOL のベース URL。ここ以外のホストへはアクセスしない。
