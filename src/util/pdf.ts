@@ -1,29 +1,56 @@
-import * as mupdf from "mupdf";
+// unpdf 1.3 の型宣言は拡張子なしの相対パスを使うため、NodeNext で解決できる CommonJS 入口を使う。
+import unpdf = require("unpdf");
 
 const MAX_PAGES = 50;
 const IMAGE_DPI = 150;
+const canvasImport = () => import("@napi-rs/canvas");
 
-export function extractText(buffer: Buffer): string {
-  const doc = mupdf.Document.openDocument(buffer, "application/pdf");
-  const pageCount = Math.min(doc.countPages(), MAX_PAGES);
-  const parts: string[] = [];
-  for (let i = 0; i < pageCount; i++) {
-    const page = doc.loadPage(i);
-    parts.push(page.toStructuredText().asText());
-  }
-  return parts.join("\n\n");
+async function openDocument(buffer: Buffer) {
+  // 最初の読み込み時に PDF.js が仮の DOMMatrix を登録すると、後のグラデーション描画に失敗する。
+  const CanvasFactory = await unpdf.createIsomorphicCanvasFactory(canvasImport);
+  return unpdf.getDocumentProxy(new Uint8Array(buffer), {
+    CanvasFactory,
+    // Node.js では埋め込みフォントの字形をパスとして描画する。
+    disableFontFace: true,
+    verbosity: 0,
+  });
 }
 
-export function renderPages(buffer: Buffer): { data: string; mimeType: string }[] {
-  const doc = mupdf.Document.openDocument(buffer, "application/pdf");
-  const pageCount = Math.min(doc.countPages(), MAX_PAGES);
-  const scale = IMAGE_DPI / 72;
-  const images: { data: string; mimeType: string }[] = [];
-  for (let i = 0; i < pageCount; i++) {
-    const page = doc.loadPage(i);
-    const pixmap = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
-    const png = pixmap.asPNG();
-    images.push({ data: Buffer.from(png).toString("base64"), mimeType: "image/png" });
+export async function extractText(buffer: Buffer): Promise<string> {
+  const pdf = await openDocument(buffer);
+  try {
+    const parts: string[] = [];
+    // unpdf の一括抽出は全ページを読むため、先頭50ページだけを順に開く。
+    for (let n = 1; n <= Math.min(pdf.numPages, MAX_PAGES); n++) {
+      const page = await pdf.getPage(n);
+      const { items } = await page.getTextContent();
+      const lines = items.map((item) => {
+        if ("str" in item) return item.str + (item.hasEOL ? "\n" : "");
+        return "";
+      });
+      parts.push(lines.join(""));
+    }
+    return parts.join("\n\n");
+  } finally {
+    await pdf.destroy();
   }
-  return images;
+}
+
+export async function renderPages(buffer: Buffer): Promise<{ data: string; mimeType: string }[]> {
+  const pdf = await openDocument(buffer);
+  try {
+    const images = [];
+    for (let n = 1; n <= Math.min(pdf.numPages, MAX_PAGES); n++) {
+      const png = await unpdf.renderPageAsImage(pdf, n, {
+        canvasImport,
+        scale: IMAGE_DPI / 72,
+        toDataURL: true,
+      });
+      images.push({ data: png.slice("data:image/png;base64,".length), mimeType: "image/png" });
+      (await pdf.getPage(n)).cleanup();
+    }
+    return images;
+  } finally {
+    await pdf.destroy();
+  }
 }
