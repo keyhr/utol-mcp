@@ -393,7 +393,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       try {
         assertToolAllowed("get_material", extra);
         const material = await fetchMaterial(deps, idnumber, resourceId);
-        return materialToContent(material.buffer, material.fileName, material.bytes, mode ?? "text");
+        return await materialToContent(material.buffer, material.fileName, material.bytes, mode ?? "text");
       } catch (err) {
         return fail(err);
       }
@@ -735,12 +735,12 @@ function fileExt(fileName: string): string {
   return fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
 }
 
-function materialToContent(
+async function materialToContent(
   buffer: Buffer,
   fileName: string,
   bytes: number,
   mode: "text" | "image",
-): CallToolResult {
+): Promise<CallToolResult> {
   const ext = fileExt(fileName);
   const meta = { fileName, bytes };
 
@@ -755,7 +755,7 @@ function materialToContent(
 
   if (ext === ".pdf") {
     if (mode === "image") {
-      const pages = renderPages(buffer);
+      const pages = await renderPages(buffer);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify({ ...meta, pages: pages.length, mode: "image" }) },
@@ -763,7 +763,7 @@ function materialToContent(
         ],
       };
     }
-    const text = extractText(buffer);
+    const text = await extractText(buffer);
     return {
       content: [
         { type: "text" as const, text: JSON.stringify({ ...meta, mode: "text" }) },
