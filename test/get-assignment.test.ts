@@ -19,6 +19,7 @@ const attr = (value: string) => value.replaceAll("&", "&amp;");
 
 const pages = new Map([
   [UTOL_PATHS.timetable, `
+    <div id="selectTimetable"></div>
     <div class="timetable-course-top-btn" id="${idnumber}"><a>架空の科目</a></div>
     <div class="timetable-course-top-btn" id="${otherCourse}"><a>別の科目</a></div>`],
   [`${UTOL_PATHS.course}?idnumber=${idnumber}`, `
