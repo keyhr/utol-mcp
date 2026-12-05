@@ -19,7 +19,7 @@ import { parseSearchResults } from "../parsers/search.js";
 import { parseAssignment } from "../parsers/assignment.js";
 import type { AssignmentSummary, CourseSummary } from "../schemas/index.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import { extractText, openPdf, renderPages } from "../util/pdf.js";
+import { readPdf } from "../util/pdf.js";
 import type { Material, MaterialSink } from "./material-sink.js";
 
 export interface ToolDeps {
@@ -423,7 +423,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       try {
         assertToolAllowed("get_material", extra);
         const material = await fetchMaterial(deps, idnumber, resourceId);
-        return materialToContent(material.buffer, material.fileName, material.bytes, mode ?? "text");
+        return await materialToContent(material.buffer, material.fileName, material.bytes, mode ?? "text");
       } catch (err) {
         return fail(err);
       }
@@ -793,12 +793,12 @@ function fileExt(fileName: string): string {
   return fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
 }
 
-function materialToContent(
+async function materialToContent(
   buffer: Buffer,
   fileName: string,
   bytes: number,
   mode: "text" | "image",
-): CallToolResult {
+): Promise<CallToolResult> {
   const ext = fileExt(fileName);
   const meta = { fileName, bytes };
 
@@ -812,16 +812,13 @@ function materialToContent(
   }
 
   if (ext === ".pdf") {
-    // 両モードで同じページ数を処理に使い、1 始まりの返却範囲を示す。
-    const { doc, totalPages, pages } = openPdf(buffer);
+    const { totalPages, pages, blocks } = await readPdf(buffer, mode);
+    // 両モードとも 1 始まりの返却範囲を示す。
     const pageRange = pages > 0 ? { start: 1, end: pages } : null;
-    const body = mode === "image"
-      ? renderPages(doc, pages).map((page) => ({ type: "image" as const, ...page }))
-      : [{ type: "text" as const, text: extractText(doc, pages) }];
     return {
       content: [
         { type: "text", text: JSON.stringify({ ...meta, mode, totalPages, pages, pageRange }) },
-        ...body,
+        ...blocks,
       ],
     };
   }

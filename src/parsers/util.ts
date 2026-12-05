@@ -39,11 +39,11 @@ export function parseSubmissionStatus(
   text: string,
 ): Pick<AssignmentSummary, "statusText" | "submitted" | "noSubmission"> {
   const statusText = cleanText(text);
-  if (statusText === "提出不要") return { statusText, submitted: null, noSubmission: true };
+  if (/^(提出不要|no submission required)$/i.test(statusText)) return { statusText, submitted: null, noSubmission: true };
   if (/^(期限[内外]提出|採点済み?|提出済み?|回答済み?|提出完了|受付完了|submitted)$/i.test(statusText)) {
     return { statusText, submitted: true, noSubmission: false };
   }
-  if (/^(未提出|未回答|not submitted)$/i.test(statusText)) {
+  if (/^(未提出|未回答|未解答|not submitted|unanswered)$/i.test(statusText)) {
     return { statusText, submitted: false, noSubmission: false };
   }
   return { statusText: statusText || null, submitted: null, noSubmission: null };

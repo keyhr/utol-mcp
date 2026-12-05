@@ -31,15 +31,16 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
+    "@napi-rs/canvas": "^1.2.1",
     "cheerio": "^1.0.0",
     "commander": "^12.1.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "mupdf": "^1.28.0",
+    "pdfjs-dist": "~5.6.205",
     "playwright": "^1.48.0",
     "zod": "^3.23.8"
   },
@@ -48,5 +49,8 @@
     "@types/node": "^22.9.0",
     "typescript": "^5.6.3",
     "vitest": "^2.1.5"
+  },
+  "overrides": {
+    "@napi-rs/canvas": "$@napi-rs/canvas"
   }
 }
