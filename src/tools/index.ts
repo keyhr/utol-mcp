@@ -189,7 +189,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "get_course",
     "1 つの講義の詳細（お知らせ・教材/資料一覧・課題一覧）を取得する" +
       "（授業ページ・科目ページ・講義トップ・course detail）。受講登録中コースのみ。" +
-      "教材の中身を読むには get_material、課題の詳細は get_assignment、講義の一覧は list_courses。",
+      "お知らせ本文は get_announcement、教材の中身は get_material、課題の詳細は get_assignment、講義の一覧は list_courses。",
     {
       idnumber: z.string().describe("コースの idnumber（例: 2025_0340_FEN-EE3902E1_01）"),
       refresh: z.boolean().optional(),
@@ -232,6 +232,28 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             url: a.url,
           })),
         });
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  // --- get_announcement ---
+  server.tool(
+    "get_announcement",
+    "受講登録中のコースのお知らせ1件の件名と本文（テキスト）を取得する。" +
+      "list_announcements または get_course の announcements から対象を選ぶ。",
+    {
+      idnumber: z.string().describe("お知らせの courseIdnumber"),
+      contentId: z.string().regex(/^\d+$/).describe("お知らせの contentId"),
+    },
+    async ({ idnumber, contentId }, extra) => {
+      try {
+        assertToolAllowed("get_announcement", extra);
+        await assertEnrolled(deps, idnumber);
+        const detail = await deps.client.readAnnouncement(idnumber, contentId);
+        if (!detail) throw new UtolError("指定されたお知らせがヘッダーにもコース内にも見つかりません。");
+        return ok({ courseIdnumber: idnumber, contentId, ...detail });
       } catch (err) {
         return fail(err);
       }
@@ -412,7 +434,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   server.tool(
     "list_announcements",
     "お知らせ一覧を取得する（時間割ヘッダー左上の吹き出しアイコン。教員・事務からの連絡/掲示/通知・announcements）。" +
-      "各お知らせの title・postedAt・courseIdnumber を返す。ログイン必須。" +
+      "各お知らせの title・postedAt・courseIdnumber・contentId を返す。受講中コースのお知らせ本文は get_announcement。ログイン必須。" +
       "※教材追加・提出等の『最近の活動』は list_updates、個人宛メッセージは list_messages。",
     { refresh: z.boolean().optional().describe("true でキャッシュを無視して再取得") },
     async ({ refresh }, extra) => {

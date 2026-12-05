@@ -8,6 +8,8 @@ import type {
 import { normalizeJstDateTime } from "../util/datetime.js";
 import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
 
+export const COURSE_ANNOUNCEMENT_ONCLICK = /^\s*InfoDetailCourseTop\s*\(\s*event\s*,\s*(\d+)\s*\)\s*(?:;|$)/;
+
 /**
  * コース詳細ページ（/lms/course?idnumber=...、コーストップ）を抽出する。
  *
@@ -104,16 +106,19 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
   });
 
   const announcements: Announcement[] = [];
-  $("#informationList .course-result-list, .course-view-information").each((_, el) => {
+  $("#informationList .course-result-list").each((_, el) => {
     const $row = $(el);
-    const title = cleanText($row.find("a, [class*='name'], [class*='title']").first().text() || $row.text());
+    const $link = $row.find("a.course-view-information-name");
+    const title = cleanText($link.text());
     if (!title) return;
+    // 時間割ヘッダーの data1 と同じお知らせ ID がコース内ではクリック処理に入る。
+    const contentId = ($link.attr("onclick") ?? "").match(COURSE_ANNOUNCEMENT_ONCLICK)?.[1] ?? null;
     announcements.push({
       title,
       postedAt: normalizeJstDateTime(cleanText($row.find("[class*='date'], [class*='update']").first().text())),
       courseIdnumber: idnumber,
-      contentId: null,
-      url: absoluteUrl($row.find("a[href]").first().attr("href")),
+      contentId,
+      url: null,
     });
   });
 
