@@ -9,12 +9,20 @@ import type { ToolDeps } from "../tools/index.js";
 import { OAuthStore } from "./oauth-store.js";
 import { UtolOAuthProvider } from "./oauth-provider.js";
 import { MaterialStore, UrlFileSink } from "./material-store.js";
+import { CONSENT_PAGE_HEADERS } from "./consent-page.js";
 import { httpPort, httpHost, issuerUrl } from "./config.js";
 import { logger } from "../logger.js";
 
 const MCP_PATH = "/mcp";
 
-type Sessions = Map<string, { transport: StreamableHTTPServerTransport; server: McpServer }>;
+interface Session {
+  transport: StreamableHTTPServerTransport;
+  server: McpServer;
+  /** セッションを作成したトークンの OAuth クライアント。 */
+  clientId: string;
+}
+
+type Sessions = Map<string, Session>;
 
 export interface HttpApp {
   app: express.Express;
@@ -43,6 +51,7 @@ export async function createHttpApp(): Promise<HttpApp> {
   // 教材ダウンロード用のケイパビリティ URL（推測不能トークン・短TTL・単回使用）。
   // MCP のコンテキストを経由せずに生ファイルをクライアントへ渡すための経路。
   app.get("/dl/:token", (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
     const entry = materialStore.take(req.params.token);
     if (!entry) {
       res.status(404).json({ error: "リンクが無効か、期限切れか、既に使用済みです。" });
@@ -55,6 +64,11 @@ export async function createHttpApp(): Promise<HttpApp> {
     );
     res.setHeader("Content-Length", String(entry.buffer.byteLength));
     res.end(entry.buffer);
+  });
+
+  app.use("/authorize", (_req, res, next) => {
+    res.set(CONSENT_PAGE_HEADERS);
+    next();
   });
 
   app.use(mcpAuthRouter({
@@ -72,11 +86,24 @@ export async function createHttpApp(): Promise<HttpApp> {
     ).href,
   });
 
-  app.post(MCP_PATH, bearerAuth as express.RequestHandler, async (req, res) => {
+  // セッションは作成したクライアントだけが使える。別クライアントのトークンなら拒否する。
+  const requireSessionOwner: express.RequestHandler = (req, res, next) => {
+    const sessionId = req.headers["mcp-session-id"] as string | undefined;
+    const session = sessionId ? sessions.get(sessionId) : undefined;
+    if (session && session.clientId !== req.auth?.clientId) {
+      res.status(403).json({ error: "session belongs to another client" });
+      return;
+    }
+    next();
+  };
+
+  const mcpAuth = [bearerAuth as express.RequestHandler, requireSessionOwner];
+
+  app.post(MCP_PATH, ...mcpAuth, async (req, res) => {
     await handleMcpRequest(req, res, deps, sessions);
   });
 
-  app.get(MCP_PATH, bearerAuth as express.RequestHandler, async (req, res) => {
+  const handleSessionRequest: express.RequestHandler = async (req, res) => {
     const sessionId = req.headers["mcp-session-id"] as string | undefined;
     const entry = sessionId ? sessions.get(sessionId) : undefined;
     if (!entry) {
@@ -84,17 +111,9 @@ export async function createHttpApp(): Promise<HttpApp> {
       return;
     }
     await entry.transport.handleRequest(req, res);
-  });
-
-  app.delete(MCP_PATH, bearerAuth as express.RequestHandler, async (req, res) => {
-    const sessionId = req.headers["mcp-session-id"] as string | undefined;
-    const entry = sessionId ? sessions.get(sessionId) : undefined;
-    if (!entry) {
-      res.status(400).json({ error: "invalid or missing session" });
-      return;
-    }
-    await entry.transport.handleRequest(req, res);
-  });
+  };
+  app.get(MCP_PATH, ...mcpAuth, handleSessionRequest);
+  app.delete(MCP_PATH, ...mcpAuth, handleSessionRequest);
 
   const close = async () => {
     for (const [, entry] of sessions) {
@@ -142,6 +161,11 @@ async function handleMcpRequest(
     return;
   }
 
+  const clientId = req.auth?.clientId;
+  if (!clientId) {
+    throw new Error("認証済みクライアントの無いリクエストでは MCP セッションを作成できません。");
+  }
+
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
   });
@@ -159,6 +183,6 @@ async function handleMcpRequest(
 
   const sid = transport.sessionId;
   if (sid) {
-    sessions.set(sid, { transport, server });
+    sessions.set(sid, { transport, server, clientId });
   }
 }

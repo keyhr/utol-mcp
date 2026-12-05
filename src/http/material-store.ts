@@ -62,7 +62,7 @@ export class MaterialStore {
 
 /**
  * HTTP 用。サーバーとクライアントが別マシンのため、ディスクへは書けない。
- * バイト列をストアへ預け、クライアントが curl で取得する一時 URL を返す。
+ * バイト列をストアへ預け、クライアントが取得する一時 URL を返す。
  */
 export class UrlFileSink implements MaterialSink {
   constructor(
@@ -83,7 +83,6 @@ export class UrlFileSink implements MaterialSink {
       fileName: material.fileName,
       bytes: material.bytes,
       expiresAt: new Date(expiresAt).toISOString(),
-      hint: `curl -fL -o "${material.fileName}" "${url}" で保存できます（有効期限内・単回使用）。`,
     };
   }
 }
