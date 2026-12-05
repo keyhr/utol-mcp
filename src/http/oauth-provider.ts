@@ -213,8 +213,9 @@ export class UtolOAuthProvider implements OAuthServerProvider {
     const newAccess = await this.store.createToken(
       "access", client.client_id, finalScopes, ACCESS_TOKEN_TTL,
     );
+    // 更新で絞った範囲はアクセストークンだけに適用し、次の更新では最初の許可範囲まで戻せるようにする。
     const newRefresh = await this.store.createToken(
-      "refresh", client.client_id, finalScopes, REFRESH_TOKEN_TTL,
+      "refresh", client.client_id, entry.scopes, REFRESH_TOKEN_TTL,
     );
 
     return {

@@ -42,7 +42,8 @@ function assertToolAllowed(toolName: string, extra: { authInfo?: AuthInfo }): vo
   if (!extra.authInfo) return;
   if (!extra.authInfo.scopes.includes(`tool:${toolName}`)) {
     throw new AccessBoundaryError(
-      `ツール "${toolName}" はこのセッションでは許可されていません。認可時に許可するツールを選択してください。`,
+      `ツール "${toolName}" はこのセッションでは許可されていません。` +
+        "使うには MCP クライアントで再認可し、同意画面でこのツールを選択してください。",
     );
   }
 }

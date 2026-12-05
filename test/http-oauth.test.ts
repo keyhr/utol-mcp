@@ -258,7 +258,7 @@ describe("HTTP モードの OAuth 認可", () => {
     expectToolDenied(result, "unregister_course");
   });
 
-  it("refresh_token で付与済みスコープの一部を要求すると、そのツールだけに絞ったトークンが発行される", async () => {
+  it("refresh_token で付与済みスコープの一部を要求するとそのツールだけに絞り、次の更新では最初の許可範囲に戻せる", async () => {
     const tokens = await authorize(server, clientId, ["list_courses", "list_assignments"]);
 
     const narrowed = await refresh(server, clientId, tokens.refresh_token, "tool:list_courses");
@@ -266,6 +266,20 @@ describe("HTTP モードの OAuth 認可", () => {
     const renewed = (await narrowed.json()) as Tokens;
     const result = await callTool(server, renewed.access_token, "list_assignments", {});
     expectToolDenied(result, "list_assignments");
+
+    const restored = await refresh(
+      server,
+      clientId,
+      renewed.refresh_token,
+      "tool:list_courses tool:list_assignments",
+    );
+    expect(restored.status).toBe(200);
+    const reissued = (await restored.json()) as Tokens;
+    const allowed = await callTool(server, reissued.access_token, "list_assignments", {});
+    expect(allowed.content).not.toContainEqual({
+      type: "text",
+      text: expect.stringContaining("このセッションでは許可されていません"),
+    });
   });
 
   it("/authorize でツールを1つも選ばないと 400 で同意画面に戻し、認可コードを発行しない", async () => {
