@@ -36,6 +36,11 @@ describe("parseTimetable", () => {
     expect(net.year).toBe(2026);
     expect(net.url).toContain("/lms/course?idnumber=2026_3747_3747-066_01");
   });
+
+  it("時間割ではないページを、受講登録が0件の時間割と取り違えない", () => {
+    expect(parseTimetable('<div id="selectTimetable"></div>')).toEqual([]);
+    expect(() => parseTimetable("<main>エラーが発生しました</main>")).toThrow("時間割ページを読み取れませんでした。");
+  });
 });
 
 describe("parseTaskList", () => {

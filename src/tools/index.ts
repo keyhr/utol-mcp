@@ -128,6 +128,33 @@ function findToggleTask(
 }
 
 /**
+ * 書き込み後に時間割を再取得し、受講登録の状態が期待どおりかを確かめる。
+ * UTOL はエラーページを 200 で返すことがあるため、HTTP の成否だけでは判定しない。
+ */
+async function assertEnrollmentState(
+  deps: ToolDeps,
+  idnumber: string,
+  expectEnrolled: boolean,
+): Promise<void> {
+  const action = expectEnrolled ? "受講登録" : "受講登録解除";
+  let courses: CourseSummary[];
+  try {
+    courses = await fetchCourses(deps, true);
+  } catch (err) {
+    throw new UtolError(
+      `コース ${idnumber} の${action}を送信しましたが、結果を確認できませんでした` +
+        `（${err instanceof Error ? err.message : String(err)}）。` +
+        "変更が反映された可能性があるため、再実行する前に UTOL で現在の状態を確認してください。",
+    );
+  }
+  if (courses.some((c) => c.idnumber === idnumber) !== expectEnrolled) {
+    throw new UtolError(
+      `コース ${idnumber} の${action}を確認できませんでした。UTOL で現在の状態を確認してください。`,
+    );
+  }
+}
+
+/**
  * resourceId から教材のバイト列を取得する（get_material / download_material 共用）。
  * 受講登録の確認・コース詳細からの教材解決・ダウンロードまでを行う。
  */
@@ -646,9 +673,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         if (confirm !== true) {
           return ok({ preview: true, note: "実行するには confirm:true を指定してください。", ...preview });
         }
-        await deps.client.enrollCourse(form);
+        // 応答が得られなくても変更済みの場合があるため、確認前に受講登録一覧のキャッシュを捨てる。
+        await deps.client.enrollCourse(form).finally(() => deps.cache.invalidate("courses:timetable"));
+        await assertEnrollmentState(deps, idnumber, true);
         await auditWrite({ action: "register_course", target: { idnumber }, result: "ok" });
-        await fetchCourses(deps, true); // 受講登録一覧キャッシュを更新
         return ok({ done: true, ...preview });
       } catch (err) {
         await auditWrite({
@@ -687,9 +715,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         if (confirm !== true) {
           return ok({ preview: true, note: "実行するには confirm:true を指定してください。", ...preview });
         }
-        await deps.client.unenrollCourse(idnumber);
+        await deps.client.unenrollCourse(idnumber).finally(() => deps.cache.invalidate("courses:timetable"));
+        await assertEnrollmentState(deps, idnumber, false);
         await auditWrite({ action: "unregister_course", target: { idnumber }, result: "ok" });
-        await fetchCourses(deps, true);
         return ok({ done: true, ...preview });
       } catch (err) {
         await auditWrite({
