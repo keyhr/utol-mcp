@@ -1,6 +1,6 @@
 import type { AssignmentSummary, AssignmentKind } from "../schemas/index.js";
 import { normalizeJstDateTime } from "../util/datetime.js";
-import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
+import { absoluteUrl, cleanText, extractIdnumber, load, parseSubmissionStatus } from "./util.js";
 
 /**
  * 課題・テスト一覧ページ（/lms/task）から全科目横断の課題を抽出する。
@@ -8,11 +8,11 @@ import { absoluteUrl, cleanText, extractIdnumber, load } from "./util.js";
  * 実 HTML 構造（2026 時点で確認）: 行ごとに以下の兄弟セルが並ぶ。
  *   .tasklist-title   -> <a class="link-txt title" href="/lms/course/report/submission?idnumber=..&reportId=..">課題名</a>
  *   .tasklist-deadline-> <span>開始</span> ～ <span class="deadline">終了(締切)</span>
- *   .tasklist-status  -> <a ... data-idnumber data-contentid>未提出/提出済</a>
+ *   .tasklist-status  -> 提出状況の表示（未提出などは data 属性付きリンク）と非表示の並べ替え値
  *   .tasklist-course  -> コース名
  * ヘッダ行（.bold-txt.sortable）は除外する。
  */
-export function parseTaskList(html: string): AssignmentSummary[] {
+export function parseTaskList(html: string, deduplicate = true): AssignmentSummary[] {
   const $ = load(html);
   const results: AssignmentSummary[] = [];
 
@@ -34,32 +34,32 @@ export function parseTaskList(html: string): AssignmentSummary[] {
       cleanText($deadline.find("span").last().text());
 
     const $status = $row.find(".tasklist-status").first();
-    const statusText = cleanText($status.text());
-    const $statusLink = $status.find("[data-idnumber], [data-contentid]").first();
+    // 切替には、状態欄に識別子が3つそろっている行だけを使う。
+    const $statusLink = $status.find("[data-idnumber][data-contentid][data-contentstype]")
+      .not('[data-idnumber=""], [data-contentid=""], [data-contentstype=""]').first();
     const dataIdnumber = $statusLink.attr("data-idnumber");
     const dataContentId = $statusLink.attr("data-contentid");
     const dataContentsType = $statusLink.attr("data-contentstype");
-    // 現在「提出不要」かはステータス文言で判定する
-    // （data-nosubmissionflag は現在状態を表さず、onclick 側も未使用のため）。
+    // 非表示の並べ替え値を除き、画面に出る文言から現在状態を判定する。
+    $status.find(".contents-hidden.status").remove();
 
     const courseName = cleanText($row.find(".tasklist-course").first().text()) || null;
 
     results.push({
       id: extractTaskId(href) ?? dataContentId ?? null,
-      courseIdnumber: extractIdnumber(href) ?? dataIdnumber ?? null,
+      courseIdnumber: dataIdnumber ?? extractIdnumber(href) ?? null,
       courseName,
       title,
       kind: inferKind(href),
       dueAt: normalizeJstDateTime(dueRaw),
-      submitted: inferSubmitted(statusText),
+      ...parseSubmissionStatus($status.text()),
       contentsType: dataContentsType ?? null,
       contentsId: dataContentId ?? extractTaskId(href) ?? null,
-      noSubmission: /提出不要/.test(statusText) ? true : statusText ? false : null,
       url: absoluteUrl(href),
     });
   });
 
-  return dedupe(results);
+  return deduplicate ? dedupe(results) : results;
 }
 
 /** /lms/task ページから CSRF トークンを抽出する（状態変更 POST に必要）。 */
@@ -85,17 +85,14 @@ function inferKind(href: string): AssignmentKind {
   return "unknown";
 }
 
-function inferSubmitted(text: string): boolean | null {
-  if (/提出済|回答済|提出完了|受付完了/.test(text)) return true;
-  if (/未提出|未回答|noSubmission/i.test(text)) return false;
-  return null;
-}
-
 function dedupe(items: AssignmentSummary[]): AssignmentSummary[] {
   const seen = new Set<string>();
   const out: AssignmentSummary[] = [];
   for (const it of items) {
-    const key = `${it.courseIdnumber ?? ""}|${it.id ?? ""}|${it.title}`;
+    // 同じ ID でも種別や表示状態が異なる行は一覧に残す。
+    const key = JSON.stringify([
+      it.courseIdnumber, it.contentsType, it.contentsId, it.title, it.noSubmission,
+    ]);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(it);
