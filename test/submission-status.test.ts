@@ -16,6 +16,7 @@ describe("提出状況", () => {
       row("3", "report/submission?reportId", '<a class="noSubmissionData" data-contentid="3">提出不要</a>'),
       row("4", "report/submission?reportId", "確認中"),
       row("5", "report/submission?reportId", ""),
+      row("6", "report/submission?reportId", '<a class="noSubmissionData" data-contentid="6">No Submission Required</a>'),
     ].join("");
 
     expect(parseTaskList(html)).toMatchObject([
@@ -24,6 +25,7 @@ describe("提出状況", () => {
       { id: "3", contentsId: "3", statusText: "提出不要", submitted: null, noSubmission: true },
       { id: "4", statusText: "確認中", submitted: null, noSubmission: null },
       { id: "5", statusText: null, submitted: null, noSubmission: null },
+      { id: "6", contentsId: "6", statusText: "No Submission Required", submitted: null, noSubmission: true },
     ]);
   });
 
@@ -43,6 +45,20 @@ describe("提出状況", () => {
     expect(parseCourse(html, "sample-course").assignments).toMatchObject([
       { id: "1", statusText: "期限内提出", submitted: true, noSubmission: false },
       { id: "2", statusText: "未提出", submitted: false, noSubmission: false },
+    ]);
+  });
+
+  it.each(["未解答", "Unanswered"])("講義別一覧のテストは解答状況 %s を未提出として扱う", (statusText) => {
+    const html = `
+      <div id="examinationList">
+        <div class="course-result-list">
+          <a href="/lms/course/examination/taketop?examinationId=7">小テスト</a>
+          <div class="course-view-examination-status"><a>${statusText}</a></div>
+        </div>
+      </div>`;
+
+    expect(parseCourse(html, "sample-course").assignments).toMatchObject([
+      { id: "7", kind: "test", statusText, submitted: false, noSubmission: false },
     ]);
   });
 
