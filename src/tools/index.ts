@@ -89,6 +89,24 @@ async function assertEnrolled(deps: ToolDeps, idnumber: string): Promise<void> {
 }
 
 /**
+ * 書き込み後に時間割を再取得し、受講登録の状態が期待どおりかを確かめる。
+ * UTOL はエラーページを 200 で返すことがあるため、HTTP の成否だけでは判定しない。
+ */
+async function assertEnrollmentState(
+  deps: ToolDeps,
+  idnumber: string,
+  expectEnrolled: boolean,
+): Promise<void> {
+  const courses = await fetchCourses(deps, true);
+  if (courses.some((c) => c.idnumber === idnumber) !== expectEnrolled) {
+    throw new UtolError(
+      `コース ${idnumber} の${expectEnrolled ? "受講登録" : "受講登録解除"}を確認できませんでした。` +
+        "UTOL で現在の状態を確認してください。",
+    );
+  }
+}
+
+/**
  * resourceId から教材のバイト列を取得する（get_material / download_material 共用）。
  * 受講登録の確認・コース詳細からの教材解決・ダウンロードまでを行う。
  */
@@ -607,8 +625,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           return ok({ preview: true, note: "実行するには confirm:true を指定してください。", ...preview });
         }
         await deps.client.enrollCourse(form);
+        await assertEnrollmentState(deps, idnumber, true);
         await auditWrite({ action: "register_course", target: { idnumber }, result: "ok" });
-        await fetchCourses(deps, true); // 受講登録一覧キャッシュを更新
         return ok({ done: true, ...preview });
       } catch (err) {
         await auditWrite({
@@ -648,8 +666,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           return ok({ preview: true, note: "実行するには confirm:true を指定してください。", ...preview });
         }
         await deps.client.unenrollCourse(idnumber);
+        await assertEnrollmentState(deps, idnumber, false);
         await auditWrite({ action: "unregister_course", target: { idnumber }, result: "ok" });
-        await fetchCourses(deps, true);
         return ok({ done: true, ...preview });
       } catch (err) {
         await auditWrite({
