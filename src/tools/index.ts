@@ -17,7 +17,7 @@ import { parseCourse } from "../parsers/course.js";
 import { parseSyllabus } from "../parsers/syllabus.js";
 import { parseSearchResults } from "../parsers/search.js";
 import { parseAssignment } from "../parsers/assignment.js";
-import type { CourseSummary } from "../schemas/index.js";
+import type { AssignmentSummary, CourseSummary } from "../schemas/index.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { extractText, openPdf, renderPages } from "../util/pdf.js";
 import type { Material, MaterialSink } from "./material-sink.js";
@@ -86,6 +86,24 @@ async function assertEnrolled(deps: ToolDeps, idnumber: string): Promise<void> {
         "受講登録外コースの教材・課題等の内部コンテンツは取得できません（公開情報はシラバス/検索を利用してください）。",
     );
   }
+}
+
+/** 切替用の識別子が一致する行を一意に特定する。 */
+function findToggleTask(
+  html: string,
+  idnumber: string,
+  contentsId: string,
+  contentsType?: string,
+): AssignmentSummary | undefined {
+  // 一覧表示用の重複排除を省き、元の行数で一意性を確認する。
+  const matches = parseTaskList(html, false).filter(
+    (task) =>
+      task.courseIdnumber === idnumber &&
+      task.contentsId === contentsId &&
+      task.contentsType !== null &&
+      (contentsType === undefined || task.contentsType === contentsType),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /**
@@ -507,19 +525,25 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       idnumber: z.string().describe("コースの idnumber"),
       contentsId: z.string().describe("課題の contentsId（list_assignments の contentsId または id）"),
       noSubmission: z.boolean().describe("true=提出不要にする / false=未提出に戻す"),
-      contentsType: z.string().optional().describe("既定は list_assignments の contentsType（通常 '1'）"),
+      contentsType: z.string().optional().describe(
+        "省略時は対象行から特定。同じ項目 ID が複数の種別にある場合は list_assignments の contentsType を指定",
+      ),
       confirm: z.boolean().optional().describe("true で実際に変更を実行。省略時はプレビューのみ。"),
     },
     async ({ idnumber, contentsId, noSubmission, contentsType, confirm }, extra) => {
+      const auditTarget = { idnumber, contentsId, contentsType, noSubmission };
       try {
         assertToolAllowed("set_task_no_submission", extra);
         await assertEnrolled(deps, idnumber);
-        const listHtml = await deps.client.getHtml(UTOL_PATHS.task);
-        const tasks = parseTaskList(listHtml);
-        const target = tasks.find(
-          (t) => t.contentsId === contentsId && (t.courseIdnumber === idnumber || !t.courseIdnumber),
-        );
-        const resolvedType = contentsType ?? target?.contentsType ?? "1";
+        const csrf = parseTaskCsrf(await deps.client.getHtml(UTOL_PATHS.task));
+        if (!csrf) throw new UtolError("CSRF トークンを取得できませんでした。");
+        const listHtml = await deps.client.getTaskListForCourse(idnumber, csrf);
+        const target = findToggleTask(listHtml, idnumber, contentsId, contentsType);
+        if (!target?.contentsType || target.noSubmission === null || target.submitted === true) {
+          throw new UtolError("対象課題の現在の状態を確認できませんでした。コース・種別・項目を確認してください。");
+        }
+        const resolvedType = target.contentsType;
+        auditTarget.contentsType = resolvedType;
 
         const preview = {
           action: "set_task_no_submission",
@@ -527,9 +551,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             idnumber,
             contentsId,
             contentsType: resolvedType,
-            title: target?.title ?? "(一覧に見つかりません)",
-            course: target?.courseName ?? null,
-            currentNoSubmission: target?.noSubmission ?? null,
+            title: target.title,
+            course: target.courseName,
+            currentNoSubmission: target.noSubmission,
           },
           willChangeTo: { noSubmission },
           reversible: true,
@@ -544,32 +568,37 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           });
         }
 
-        const csrf = parseTaskCsrf(listHtml);
-        if (!csrf) throw new UtolError("CSRF トークンを取得できませんでした。");
         const updatedHtml = await deps.client.changeTaskNoSubmission({
           idnumber,
-          contentsType: resolvedType,
           contentsId,
+          contentsType: resolvedType,
           noSubmission,
           csrf,
-        });
-        const updated = parseTaskList(updatedHtml).find((t) => t.contentsId === contentsId);
+        }).finally(() =>
+          // 応答が得られなくても変更済みの場合があるため、両方の一覧を再取得できるようにする。
+          Promise.all([deps.cache.invalidate("tasks:all"), deps.cache.invalidate(`course:${idnumber}`)]),
+        );
+        const updated = findToggleTask(updatedHtml, idnumber, contentsId, resolvedType);
+        if (updated?.noSubmission == null) {
+          throw new UtolError("対象課題の変更後の状態を確認できませんでした。UTOL で現在の状態を確認してください。");
+        }
+        if (updated.noSubmission !== noSubmission || updated.submitted === true) {
+          throw new UtolError("対象課題の変更後の状態が指定と一致しません。UTOL で現在の状態を確認してください。");
+        }
         await auditWrite({
           action: "set_task_no_submission",
-          target: { idnumber, contentsId, contentsType: resolvedType, noSubmission },
+          target: auditTarget,
           result: "ok",
         });
-        // 変更後の一覧をキャッシュ更新
-        await deps.cache.set("tasks:all", parseTaskList(updatedHtml));
         return ok({
           done: true,
           ...preview,
-          newNoSubmission: updated?.noSubmission ?? noSubmission,
+          newNoSubmission: updated.noSubmission,
         });
       } catch (err) {
         await auditWrite({
           action: "set_task_no_submission",
-          target: { idnumber, contentsId },
+          target: auditTarget,
           result: "error",
           detail: err instanceof Error ? err.message : String(err),
         }).catch(() => {});

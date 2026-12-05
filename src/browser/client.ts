@@ -329,11 +329,12 @@ export class UtolClient {
     });
   }
 
-  /**
-   * 課題の「提出不要」フラグを変更する（可逆な状態変更）。
-   * CSRF トークンを取得して POST /lms/task/changeNoSubmission を実行し、
-   * 更新後の課題一覧 HTML を返す。
-   */
+  /** 課題一覧の絞り込みフォームで、対象コースの「提出不要」を含む一覧を取得する。 */
+  async getTaskListForCourse(idnumber: string, csrf: string): Promise<string> {
+    return this.postTaskList(UTOL_PATHS.task, idnumber, csrf);
+  }
+
+  /** 課題の「提出不要」を切り替え、同じ絞り込み条件で変更後の一覧を取得する。 */
   async changeTaskNoSubmission(params: {
     idnumber: string;
     contentsType: string;
@@ -341,21 +342,47 @@ export class UtolClient {
     noSubmission: boolean;
     csrf: string;
   }): Promise<string> {
+    return this.postTaskList(`${UTOL_PATHS.task}/changeNoSubmission`, params.idnumber, params.csrf, {
+      idnumber: params.idnumber,
+      contentsType: params.contentsType,
+      contentsId: params.contentsId,
+      noSubmissionFlag: params.noSubmission ? "1" : "0",
+    });
+  }
+
+  private async postTaskList(
+    path: string,
+    idnumber: string,
+    csrf: string,
+    change: Record<string, string> = {},
+  ): Promise<string> {
     return this.schedule(async () => {
       await this.ensureAuth();
       const context = await this.ensureContext();
-      const res = await context.request.post(utolUrl("/lms/task/changeNoSubmission"), {
-        form: {
-          _csrf: params.csrf,
-          idnumber: params.idnumber,
-          contentsType: params.contentsType,
-          contentsId: params.contentsId,
-          noSubmissionFlag: params.noSubmission ? "1" : "0",
-        },
+      const form = new FormData();
+      for (const [name, value] of Object.entries({
+        _csrf: csrf,
+        idnumber: "",
+        contentsType: "",
+        contentsId: "",
+        noSubmissionFlag: "",
+        selectedIdnumber: idnumber,
+        selectedContentType: "ALL",
+        ...change,
+      })) {
+        form.set(name, value);
+      }
+      // 画面のチェックボックスと同様に同名フィールドを送る。NOSUBMIT は既定で非表示。
+      for (const status of ["UNSUBMIT", "SUBMIT", "SCORE", "COMMENT", "NOSUBMIT"]) {
+        form.append("selectedSubmitStatus", status);
+      }
+      const res = await context.request.post(utolUrl(path), {
+        form,
+        headers: { "X-Requested-With": "XMLHttpRequest" },
       });
       const body = await res.text();
       if (looksLikeLoginPage(res.url(), body)) throw new NotAuthenticatedError();
-      if (!res.ok()) throw new Error(`状態変更に失敗しました (HTTP ${res.status()})`);
+      if (!res.ok()) throw new Error(`POST ${path} が失敗しました (HTTP ${res.status()})`);
       return body;
     });
   }
