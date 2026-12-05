@@ -11,6 +11,11 @@ import type {
 } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import {
+  InvalidGrantError,
+  InvalidScopeError,
+  InvalidTokenError,
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { OAuthStore } from "./oauth-store.js";
 import { renderConsentPage } from "./consent-page.js";
 import { scopePrefix } from "./tool-scopes.js";
@@ -94,6 +99,18 @@ export class UtolOAuthProvider implements OAuthServerProvider {
       return;
     }
 
+    const grantedTools = (req.body?.granted_tools as string || "")
+      .split(",")
+      .filter(Boolean);
+    if (grantedTools.length === 0) {
+      res.status(400).type("html").send(renderConsentPage({
+        clientName: client.client_name ?? client.client_id,
+        error: "許可するツールを1つ以上選択してください。",
+        hiddenFields,
+      }));
+      return;
+    }
+
     const ip = req.ip ?? req.socket.remoteAddress ?? "unknown";
     if (!checkRateLimit(ip)) {
       logger.warn("authorize: レート制限超過", { ip });
@@ -115,9 +132,6 @@ export class UtolOAuthProvider implements OAuthServerProvider {
       return;
     }
 
-    const grantedTools = (req.body?.granted_tools as string || "")
-      .split(",")
-      .filter(Boolean);
     const toolScopes = grantedTools.map(scopePrefix);
 
     logger.info("authorize: 承認されました", {
@@ -146,7 +160,7 @@ export class UtolOAuthProvider implements OAuthServerProvider {
     authorizationCode: string,
   ): Promise<string> {
     const entry = this.store.getCode(authorizationCode);
-    if (!entry) throw new Error("invalid or expired authorization code");
+    if (!entry) throw new InvalidGrantError("invalid or expired authorization code");
     return entry.codeChallenge;
   }
 
@@ -154,12 +168,15 @@ export class UtolOAuthProvider implements OAuthServerProvider {
     client: OAuthClientInformationFull,
     authorizationCode: string,
     _codeVerifier?: string,
-    _redirectUri?: string,
+    redirectUri?: string,
     _resource?: URL,
   ): Promise<OAuthTokens> {
     const entry = await this.store.consumeCode(authorizationCode);
     if (!entry || entry.clientId !== client.client_id) {
-      throw new Error("invalid or expired authorization code");
+      throw new InvalidGrantError("invalid or expired authorization code");
+    }
+    if (redirectUri !== undefined && redirectUri !== entry.redirectUri) {
+      throw new InvalidGrantError("redirect_uri does not match the authorization request");
     }
 
     const accessToken = await this.store.createToken(
@@ -185,7 +202,10 @@ export class UtolOAuthProvider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     const entry = this.store.getToken(refreshToken);
     if (!entry || entry.type !== "refresh" || entry.clientId !== client.client_id) {
-      throw new Error("invalid refresh token");
+      throw new InvalidGrantError("invalid refresh token");
+    }
+    if (scopes?.some((s) => !entry.scopes.includes(s))) {
+      throw new InvalidScopeError("requested scope exceeds the scope originally granted");
     }
     await this.store.deleteToken(refreshToken);
 
@@ -208,7 +228,7 @@ export class UtolOAuthProvider implements OAuthServerProvider {
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const entry = this.store.getToken(token);
     if (!entry || entry.type !== "access") {
-      throw new Error("invalid or expired access token");
+      throw new InvalidTokenError("invalid or expired access token");
     }
     return {
       token,
