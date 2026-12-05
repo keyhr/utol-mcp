@@ -14,12 +14,17 @@ import { logger } from "../logger.js";
 
 const MCP_PATH = "/mcp";
 
-export async function startHttpServer(opts?: {
-  port?: number;
-  host?: string;
-}): Promise<void> {
-  const port = opts?.port ?? httpPort();
-  const host = opts?.host ?? httpHost();
+type Sessions = Map<string, { transport: StreamableHTTPServerTransport; server: McpServer }>;
+
+export interface HttpApp {
+  app: express.Express;
+  deps: ToolDeps;
+  /** 全 MCP セッションとブラウザを閉じる。 */
+  close(): Promise<void>;
+}
+
+/** OAuth・MCP・教材ダウンロードの各ルートを持つ Express アプリを組み立てる（listen はしない）。 */
+export async function createHttpApp(): Promise<HttpApp> {
   const issuer = issuerUrl();
 
   const store = new OAuthStore();
@@ -29,7 +34,7 @@ export async function startHttpServer(opts?: {
   const materialStore = new MaterialStore();
   const deps = await createSharedDeps(new UrlFileSink(materialStore, issuer));
 
-  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; server: McpServer }>();
+  const sessions: Sessions = new Map();
 
   const app = express();
 
@@ -91,17 +96,32 @@ export async function startHttpServer(opts?: {
     await entry.transport.handleRequest(req, res);
   });
 
-  const httpServer = app.listen(port, host, () => {
-    logger.info(`utol-mcp HTTP サーバーを起動しました: http://${host}:${port}`);
-    logger.info(`MCP エンドポイント: ${new URL(MCP_PATH, issuer)}`);
-  });
-
-  const shutdown = async () => {
-    logger.info("シャットダウンします。");
+  const close = async () => {
     for (const [, entry] of sessions) {
       await entry.transport.close().catch(() => {});
     }
     await deps.client.close().catch(() => {});
+  };
+
+  return { app, deps, close };
+}
+
+export async function startHttpServer(opts?: {
+  port?: number;
+  host?: string;
+}): Promise<void> {
+  const port = opts?.port ?? httpPort();
+  const host = opts?.host ?? httpHost();
+  const { app, close } = await createHttpApp();
+
+  const httpServer = app.listen(port, host, () => {
+    logger.info(`utol-mcp HTTP サーバーを起動しました: http://${host}:${port}`);
+    logger.info(`MCP エンドポイント: ${new URL(MCP_PATH, issuerUrl())}`);
+  });
+
+  const shutdown = async () => {
+    logger.info("シャットダウンします。");
+    await close();
     httpServer.close();
     process.exit(0);
   };
@@ -113,7 +133,7 @@ async function handleMcpRequest(
   req: express.Request,
   res: express.Response,
   deps: ToolDeps,
-  sessions: Map<string, { transport: StreamableHTTPServerTransport; server: McpServer }>,
+  sessions: Sessions,
 ): Promise<void> {
   const sessionId = req.headers["mcp-session-id"] as string | undefined;
 
