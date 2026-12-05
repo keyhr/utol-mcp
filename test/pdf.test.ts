@@ -7,30 +7,25 @@ import { UtolClient } from "../src/browser/client.js";
 import { CacheStore } from "../src/cache/store.js";
 import { createMcpServer } from "../src/mcp/server.js";
 import { LocalFileSink } from "../src/tools/material-sink.js";
-import { extractText, renderPages } from "../src/util/pdf.js";
+import { readPdf } from "../src/util/pdf.js";
 
-it("先頭50ページの本文を順番に抽出し、同じ範囲を150 dpiのPNGに描画する", async () => {
+it("グラデーションと文字を150 dpiのPNGに描画する", async () => {
   const document = new PDFDocument();
-  const labels = Array.from({ length: 51 }, (_, i) => `Page${i + 1}`);
-  for (const label of labels) {
-    const page = document.beginPage(72, 36);
-    const gradient = page.createLinearGradient(0, 0, 12, 0);
-    gradient.addColorStop(0, "red");
-    gradient.addColorStop(1, "blue");
-    page.fillStyle = gradient;
-    page.fillRect(0, 0, 12, 12);
-    page.fillStyle = "black";
-    page.fillText(label, 4, 26);
-    document.endPage();
-  }
-  const pdf = document.close();
-  expect((await extractText(pdf)).trim().split(/\n+/)).toEqual(labels.slice(0, 50));
-
-  const images = await renderPages(pdf);
-  expect(images).toHaveLength(50);
-  const last = images[49]!;
-  expect(last.mimeType).toBe("image/png");
-  const bytes = Buffer.from(last.data, "base64");
+  const page = document.beginPage(72, 36);
+  const gradient = page.createLinearGradient(0, 0, 12, 0);
+  gradient.addColorStop(0, "red");
+  gradient.addColorStop(1, "blue");
+  page.fillStyle = gradient;
+  page.fillRect(0, 0, 12, 12);
+  page.fillStyle = "black";
+  page.fillText("Page1", 4, 26);
+  document.endPage();
+  const { blocks } = await readPdf(document.close(), "image");
+  expect(blocks).toHaveLength(1);
+  const [png] = blocks;
+  if (png?.type !== "image") throw new Error("PNG 画像が必要");
+  expect(png.mimeType).toBe("image/png");
+  const bytes = Buffer.from(png.data, "base64");
   expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
   const image = await loadImage(bytes);
   expect([image.width, image.height]).toEqual([150, 75]);
@@ -84,7 +79,7 @@ describe("get_material の PDF 応答", () => {
       document.endPage();
     }
     const pdf = document.close();
-    const meta = { fileName: material.fileName, bytes: pdf.length };
+    const meta = { fileName: material.fileName, bytes: pdf.length, totalPages: 2, pages: 2, pageRange: { start: 1, end: 2 } };
     function metadata(block: (typeof text.content)[number] | undefined) {
       if (block?.type !== "text") throw new Error("資料情報が必要");
       return JSON.parse(block.text);
@@ -98,7 +93,7 @@ describe("get_material の PDF 応答", () => {
     const images = await call(pdf, "image");
     expect(images.isError).toBeFalsy();
     expect(images.content).toHaveLength(3);
-    expect(metadata(images.content[0])).toEqual({ ...meta, pages: 2, mode: "image" });
+    expect(metadata(images.content[0])).toEqual({ ...meta, mode: "image" });
     const colors = [];
     for (const block of images.content.slice(1)) {
       if (block.type !== "image") throw new Error("PNG 画像が必要");
