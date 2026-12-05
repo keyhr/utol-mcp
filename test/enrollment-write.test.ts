@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CacheStore } from "../src/cache/store.js";
 import { UTOL_PATHS } from "../src/config.js";
 import { createMcpServer } from "../src/mcp/server.js";
 import type { ToolDeps } from "../src/tools/index.js";
@@ -19,15 +20,25 @@ const enrollForm = `
     <input name="kikancd" value="X">
   </form>`;
 
-/** UTOL を模した状態。writeTakesEffect が false なら書き込みは 2xx を返すが状態を変えない。 */
-function fakeUtol(enrolled: boolean, writeTakesEffect: boolean) {
+/**
+ * UTOL を模した状態。writeTakesEffect が false なら書き込みは 2xx を返すが状態を変えない。
+ * afterWrite は書き込み後の時間割の応答（時間割・200 のエラーページ・通信失敗）。
+ */
+function fakeUtol(
+  enrolled: boolean,
+  writeTakesEffect: boolean,
+  afterWrite: "timetable" | "errorPage" | "unavailable" = "timetable",
+) {
   const writes: string[] = [];
   const client = {
     getHtml: async (path: string) => {
       if (path === UTOL_PATHS.timetable) {
-        return enrolled
-          ? `<div class="timetable-course-top-btn" id="${idnumber}"><a>架空の科目</a></div>`
-          : "<div></div>";
+        if (writes.length > 0 && afterWrite === "errorPage") return "<main>エラーが発生しました</main>";
+        if (writes.length > 0 && afterWrite === "unavailable") {
+          throw new Error("GET /lms/timetable が失敗しました (HTTP 503)");
+        }
+        return '<div id="selectTimetable"></div>' +
+          (enrolled ? `<div class="timetable-course-top-btn" id="${idnumber}"><a>架空の科目</a></div>` : "");
       }
       return enrolled ? "<main></main>" : enrollForm;
     },
@@ -40,10 +51,13 @@ function fakeUtol(enrolled: boolean, writeTakesEffect: boolean) {
       if (writeTakesEffect) enrolled = false;
     },
   };
-  const cache = {
-    getOrFetch: async (_key: string, fetcher: () => Promise<unknown>) => fetcher(),
+  return {
+    writes,
+    deps: { client, cache: new CacheStore() } as unknown as ToolDeps,
+    recover: () => {
+      afterWrite = "timetable";
+    },
   };
-  return { writes, deps: { client, cache } as unknown as ToolDeps };
 }
 
 async function call(deps: ToolDeps, name: string, args: Record<string, unknown>) {
@@ -114,5 +128,25 @@ describe.each([
     expect(text(result)).toContain("UTOL で現在の状態を確認してください。");
     expect(utol.writes).toEqual([write]);
     expect(await auditResults()).toEqual(["error"]);
+  });
+
+  it("書き込み後の時間割が 200 のエラーページなら、成功を返さない", async () => {
+    const utol = fakeUtol(enrolledBefore, false, "errorPage");
+    const result = await call(utol.deps, tool, { idnumber, confirm: true });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("再実行する前に UTOL で現在の状態を確認してください。");
+    expect(await auditResults()).toEqual(["error"]);
+  });
+
+  it("書き込み後の確認に失敗しても、次の一覧では変更後の状態を取り直す", async () => {
+    const utol = fakeUtol(enrolledBefore, true, "unavailable");
+    const result = await call(utol.deps, tool, { idnumber, confirm: true });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("再実行する前に UTOL で現在の状態を確認してください。");
+    expect(await auditResults()).toEqual(["error"]);
+
+    utol.recover();
+    const courses = JSON.parse(text(await call(utol.deps, "list_courses", {}))) as { idnumber: string }[];
+    expect(courses.some((c) => c.idnumber === idnumber)).toBe(!enrolledBefore);
   });
 });

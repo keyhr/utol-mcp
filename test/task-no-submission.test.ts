@@ -42,7 +42,7 @@ function response(url: string, body: string) {
 
 const get = vi.fn(async (url: string) =>
   response(url, url.endsWith("/timetable")
-    ? `<div class="timetable-course-top-btn" id="${target.idnumber}"><a>テスト科目</a></div>`
+    ? `<div id="selectTimetable"></div><div class="timetable-course-top-btn" id="${target.idnumber}"><a>テスト科目</a></div>`
     : formPage + row("未提出", "2099_TEST_course-b")),
 );
 const post = vi.fn<(url: string, options: { form: FormData }) => Promise<ReturnType<typeof response>>>();

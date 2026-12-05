@@ -30,6 +30,7 @@ const header = `
     <a class="header-control-colomn" data1="${otherCourseOnlyId}" data2="${otherCourse}"><span class="info_title">${title}</span></a>
   </div>`;
 const timetable = `
+  <div id="selectTimetable"></div>
   <div class="timetable timetable-course-top-btn" id="${idnumber}"><a>架空の科目</a></div>
   ${header}`;
 const course = `

@@ -1,4 +1,5 @@
 import { UTOL_ORIGIN, UTOL_PATHS } from "../config.js";
+import { ParseError } from "../errors.js";
 import type { CourseSummary, DayPeriod } from "../schemas/index.js";
 import { cleanText, load, splitTeachers } from "./util.js";
 
@@ -26,6 +27,13 @@ const YOBI_MAP: Record<string, string> = {
 
 export function parseTimetable(html: string): CourseSummary[] {
   const $ = load(html);
+  // 200 で返るエラーページを、受講登録が0件の時間割と取り違えない。
+  if ($("#selectTimetable").length === 0) {
+    throw new ParseError("時間割ページを読み取れませんでした。", {
+      page: UTOL_PATHS.timetable,
+      selector: "#selectTimetable",
+    });
+  }
   const byId = new Map<string, CourseSummary>();
 
   $(".timetable-course-top-btn[id]").each((_, el) => {
