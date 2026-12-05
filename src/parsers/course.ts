@@ -120,10 +120,9 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
       kind: "questionnaire",
       // 回答期間の2番目の span が終了日時。
       dueAt: normalizeJstDateTime($row.find(".course-view-questionnaire-period > span").eq(1).text()),
-      submitted: inferSubmitted(cleanText($row.find(".course-view-questionnaire-submission-status").text())),
+      ...parseSubmissionStatus($row.find(".course-view-questionnaire-submission-status").text()),
       contentsType: "3",
       contentsId: surveyId,
-      noSubmission: null,
       url: absoluteUrl(href),
     });
   });
