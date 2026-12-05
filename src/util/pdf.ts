@@ -16,7 +16,7 @@ export type PdfBlock =
 
 /** 先頭50ページを本文1件またはページごとの PNG に変換し、総ページ数と変換したページ数を添えて返す。 */
 export async function readPdf(buffer: Buffer, mode: "text" | "image") {
-  const pdf = await getDocument({
+  const task = getDocument({
     data: new Uint8Array(buffer),
     // 非埋め込みフォントの CMap と標準フォント、JPEG 2000 などの画像の復号器を読む。
     cMapUrl: dataDir("cmaps"),
@@ -25,8 +25,10 @@ export async function readPdf(buffer: Buffer, mode: "text" | "image") {
     // PDF 内の関数を eval で実行しない。
     isEvalSupported: false,
     verbosity: 0,
-  }).promise;
+  });
+  // 読み込みに失敗した場合も含め、読み込みタスクごと解放する。
   try {
+    const pdf = await task.promise;
     const totalPages = pdf.numPages;
     const pages = Math.min(totalPages, MAX_PAGES);
     const blocks: PdfBlock[] = mode === "image"
@@ -34,7 +36,7 @@ export async function readPdf(buffer: Buffer, mode: "text" | "image") {
       : [{ type: "text", text: await extractText(pdf, pages) }];
     return { totalPages, pages, blocks };
   } finally {
-    await pdf.destroy();
+    await task.destroy();
   }
 }
 

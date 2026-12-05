@@ -166,4 +166,4 @@ npm run typecheck
 
 本プロジェクトの自作ソースコードは **MIT** です。
 
-PDF の読み取りには `pdfjs-dist`（PDF.js、Apache-2.0）を、PNG の生成には `@napi-rs/canvas`（MIT）を使用します。`pdfjs-dist` に同梱の CMap・標準フォント・WebAssembly の復号器は、BSD・MIT・SIL OFL の各ライセンスです。その他の依存パッケージにも、それぞれのライセンスが適用されます。
+PDF の読み取りには `pdfjs-dist`（PDF.js、Apache-2.0）を、PNG の生成には `@napi-rs/canvas`（MIT）を使用します。`pdfjs-dist` に同梱の CMap・標準フォント・WebAssembly の復号器は、Apache-2.0・BSD・MIT・SIL OFL の各ライセンスです。その他の依存パッケージにも、それぞれのライセンスが適用されます。

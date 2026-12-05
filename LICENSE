@@ -29,4 +29,4 @@ The MIT license above applies to the original source code of this project
 third-party packages under their own licenses. PDF processing uses pdfjs-dist
 (PDF.js, Apache-2.0) and @napi-rs/canvas (MIT). The CMap, standard font, and
 WebAssembly decoder files shipped with pdfjs-dist carry their own permissive
-licenses (BSD, MIT, and SIL OFL), included in that package.
+licenses (Apache-2.0, BSD, MIT, and SIL OFL), included in that package.
