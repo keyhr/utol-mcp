@@ -158,6 +158,26 @@ describe("set_task_no_submission", () => {
     ]);
   });
 
+  it("英語表示の未提出と提出不要の切り替えを確認できる", async () => {
+    let status = "Not Submitted";
+    post.mockImplementation(async (url, { form }) => {
+      if (url.endsWith("/changeNoSubmission")) {
+        status = form.get("noSubmissionFlag") === "1" ? "No Submission Required" : "Not Submitted";
+      }
+      return response(url, row(status));
+    });
+
+    for (const noSubmission of [true, false]) {
+      const result = await toggle(noSubmission);
+      expect(result.isError).not.toBe(true);
+      expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
+        done: true,
+        target: { ...target, currentNoSubmission: !noSubmission },
+        newNoSubmission: noSubmission,
+      });
+    }
+  });
+
   it.each([
     ["行が消えた", "", false],
     ["別コース", row("提出不要", "2099_TEST_course-b"), true],

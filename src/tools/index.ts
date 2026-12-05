@@ -73,6 +73,28 @@ async function fetchCourses(deps: ToolDeps, force = false): Promise<CourseSummar
   );
 }
 
+/** コース詳細（講義ページ）を（キャッシュ優先で）取得する。 */
+async function fetchCourseDetail(deps: ToolDeps, idnumber: string, force = false) {
+  return deps.cache.getOrFetch(
+    `course:${idnumber}`,
+    async () =>
+      parseCourse(
+        await deps.client.getHtml(`${UTOL_PATHS.course}?idnumber=${encodeURIComponent(idnumber)}`),
+        idnumber,
+      ),
+    { force },
+  );
+}
+
+/** 全科目横断の課題一覧を（キャッシュ優先で）取得する。 */
+async function fetchTaskList(deps: ToolDeps, force = false) {
+  return deps.cache.getOrFetch(
+    "tasks:all",
+    async () => parseTaskList(await deps.client.getHtml(UTOL_PATHS.task)),
+    { force },
+  );
+}
+
 /**
  * 受講登録中コースであることを保証する（保護された内部コンテンツ向けガード）。
  * 受講登録外コースの内部ページ取得を方針上ブロックする。
@@ -215,17 +237,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       try {
         assertToolAllowed("get_course", extra);
         await assertEnrolled(deps, idnumber);
-        const detail = await deps.cache.getOrFetch(
-          `course:${idnumber}`,
-          async () =>
-            parseCourse(
-              await deps.client.getHtml(
-                `${UTOL_PATHS.course}?idnumber=${encodeURIComponent(idnumber)}`,
-              ),
-              idnumber,
-            ),
-          { force: refresh === true },
-        );
+        const detail = await fetchCourseDetail(deps, idnumber, refresh === true);
         // 出力を軽量化: download_material は内部で resourceId から再取得するため、
         // ここでは要点のみ返す（objectName 等の内部パスは出力しない）。
         return ok({
@@ -290,12 +302,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ refresh }, extra) => {
       try {
         assertToolAllowed("list_assignments", extra);
-        const tasks = await deps.cache.getOrFetch(
-          "tasks:all",
-          async () => parseTaskList(await deps.client.getHtml(UTOL_PATHS.task)),
-          { force: refresh === true },
-        );
-        return ok(tasks);
+        return ok(await fetchTaskList(deps, refresh === true));
       } catch (err) {
         return fail(err);
       }
@@ -316,7 +323,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       try {
         assertToolAllowed("get_assignment", extra);
         await assertEnrolled(deps, idnumber);
-        const html = await deps.client.renderHtml(toPath(url), { waitFor: ".ql-editor" });
+        const html = await deps.client.renderHtml(await assignmentPath(deps, idnumber, url), {
+          waitFor: ".ql-editor",
+        });
         return ok(parseAssignment(html, idnumber));
       } catch (err) {
         return fail(err);
@@ -740,6 +749,23 @@ async function searchCourses(
     nendo: args.year,
   });
   return parseSearchResults(html);
+}
+
+/**
+ * get_assignment が開くパスを、そのコースの課題として list_assignments・get_course が返した url に限る。
+ * UTOL には GET で状態が変わるページ（受講登録解除など）があるため、任意のパスは開かない。
+ * 課題一覧を先に見るのは、直前の list_assignments のキャッシュで判定を済ませるため。
+ */
+async function assignmentPath(deps: ToolDeps, idnumber: string, url: string): Promise<string> {
+  const path = toPath(url);
+  const listed = (assignments: { url: string | null }[]) =>
+    assignments.some((a) => a.url !== null && toPath(a.url) === path);
+  const tasks = (await fetchTaskList(deps)).filter((t) => t.courseIdnumber === idnumber);
+  if (listed(tasks) || listed((await fetchCourseDetail(deps, idnumber)).assignments)) return path;
+  throw new AccessBoundaryError(
+    `指定された url はコース ${idnumber} の課題として見つかりません。` +
+      "list_assignments または get_course が返した、このコースの課題の url を渡してください。",
+  );
 }
 
 /** 絶対 URL を UTOL のパス（+クエリ）へ変換する。 */
