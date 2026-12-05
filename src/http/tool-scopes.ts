@@ -15,6 +15,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
       "auth_status",
       "list_courses",
       "get_course",
+      "get_announcement",
       "list_assignments",
       "get_assignment",
       "get_syllabus",
