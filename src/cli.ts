@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { logger } from "./logger.js";
 import { checkAuthStandalone, interactiveLogin, logout } from "./browser/session.js";
 import { UtolClient } from "./browser/client.js";
+import { PACKAGE_VERSION } from "./config.js";
 import { startServer } from "./mcp/server.js";
 
 /**
@@ -17,7 +18,7 @@ export async function runCli(argv: string[]): Promise<void> {
   program
     .name("utol-mcp")
     .description("個人用ローカル実行の UTOL (UTokyo LMS) MCP サーバー")
-    .version("0.1.0");
+    .version(PACKAGE_VERSION);
 
   program
     .command("login")
@@ -81,7 +82,7 @@ export async function runCli(argv: string[]): Promise<void> {
     .command("serve", { isDefault: true })
     .description("MCP サーバーを起動する（既定: stdio、--http で HTTP モード）")
     .option("--http", "Streamable HTTP + OAuth モードで起動")
-    .option("--port <n>", "HTTP ポート（既定 3000）", (v: string) => Number(v))
+    .option("--port <n>", "HTTP ポート（既定 51893）", (v: string) => Number(v))
     .option("--host <h>", "HTTP バインドアドレス（既定 127.0.0.1）")
     .action(async (opts: { http?: boolean; port?: number; host?: string }) => {
       if (opts.http) {
