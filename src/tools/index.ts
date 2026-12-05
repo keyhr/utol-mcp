@@ -40,11 +40,10 @@ function ok(value: unknown): CallToolResult {
  */
 function assertToolAllowed(toolName: string, extra: { authInfo?: AuthInfo }): void {
   if (!extra.authInfo) return;
-  const scopes = extra.authInfo.scopes;
-  if (scopes.length === 0) return;
-  if (!scopes.includes(`tool:${toolName}`)) {
+  if (!extra.authInfo.scopes.includes(`tool:${toolName}`)) {
     throw new AccessBoundaryError(
-      `ツール "${toolName}" はこのセッションでは許可されていません。認可時に許可するツールを選択してください。`,
+      `ツール "${toolName}" はこのセッションでは許可されていません。` +
+        "使うには MCP クライアントで再認可し、同意画面でこのツールを選択してください。",
     );
   }
 }
