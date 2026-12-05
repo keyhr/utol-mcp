@@ -76,6 +76,7 @@ export const AssignmentSummarySchema = z.object({
   title: z.string(),
   kind: AssignmentKindSchema.default("unknown"),
   dueAt: z.string().nullable(), // ISO 8601 (+09:00)
+  statusText: z.string().nullable(), // UTOL の提出状況欄の表示
   submitted: z.boolean().nullable(), // 提出済みか（判明する場合）
   // 状態変更（提出不要トグル）用の識別子。/lms/task の状態リンクの data 属性由来。
   contentsType: z.string().nullable().default(null), // 1=課題/レポート など
