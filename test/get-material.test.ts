@@ -1,24 +1,24 @@
+import { PDFDocument, loadImage } from "@napi-rs/canvas";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import * as mupdf from "mupdf";
 import { expect, it, vi } from "vitest";
 import { UtolClient } from "../src/browser/client.js";
 import { CacheStore } from "../src/cache/store.js";
 import { createMcpServer } from "../src/mcp/server.js";
 
+// 150 dpi で端数が出ないよう、ページ幅は 12pt 刻みにする。
+const pageWidth = (pageNumber: number) => 72 + 12 * pageNumber;
+
 function makePdf(pageCount: number): Buffer {
-  const doc = new mupdf.PDFDocument();
-  const font = doc.addSimpleFont(new mupdf.Font("Helvetica"));
+  const doc = new PDFDocument();
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
     // 文言と幅にページ番号を反映し、両モードで返ったページを識別する。
-    const page = doc.addPage(
-      [0, 0, 72 + pageNumber, 24], 0, { Font: { F1: font } },
-      `BT /F1 10 Tf 4 8 Td (Page ${pageNumber}) Tj ET`,
-    );
-    doc.insertPage(-1, page);
+    const page = doc.beginPage(pageWidth(pageNumber), 24);
+    page.fillText(`Page${pageNumber}`, 4, 16);
+    doc.endPage();
   }
-  return Buffer.from(doc.saveToBuffer().asUint8Array());
+  return doc.close();
 }
 
 it.each([
@@ -59,13 +59,13 @@ it.each([
       expect(pages).toHaveLength(1);
       const body = pages[0];
       if (body?.type !== "text") throw new Error("PDF の本文がありません。");
-      expect(body.text.trim().split(/\n+/)).toEqual(expectedPageNumbers.map((page) => `Page ${page}`));
+      expect(body.text.trim().split(/\n+/)).toEqual(expectedPageNumbers.map((page) => `Page${page}`));
     } else {
-      const widths = pages.map((page) => {
+      const widths = await Promise.all(pages.map(async (page) => {
         if (page.type !== "image" || page.mimeType !== "image/png") throw new Error("PNG 画像がありません。");
-        return new mupdf.Image(Buffer.from(page.data, "base64")).getWidth();
-      });
-      expect(widths).toEqual(expectedPageNumbers.map((page) => Math.ceil((72 + page) * 150 / 72)));
+        return (await loadImage(Buffer.from(page.data, "base64"))).width;
+      }));
+      expect(widths).toEqual(expectedPageNumbers.map((page) => pageWidth(page) * 150 / 72));
     }
   } finally {
     await client.close();
