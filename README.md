@@ -17,7 +17,7 @@
 
 ## セットアップ
 
-Node.js 20 以上が必要です。
+Node.js 20.19 以上が必要です。
 
 > **配布状態について**
 > 本パッケージは現在 npm に未公開です。リポジトリを取得してローカルでビルドして利用してください。
@@ -166,4 +166,4 @@ npm run typecheck
 
 本プロジェクトの自作ソースコードは **MIT** です。
 
-PDF の読み取りには `unpdf`（MIT）と同梱の PDF.js（Apache-2.0）を、PNG の生成には `@napi-rs/canvas`（MIT）を使用します。各依存パッケージにはそれぞれのライセンスが適用されます。
+PDF の読み取りには `pdfjs-dist`（PDF.js、Apache-2.0）を、PNG の生成には `@napi-rs/canvas`（MIT）を使用します。`pdfjs-dist` に同梱の CMap・標準フォント・WebAssembly の復号器は、BSD・MIT・SIL OFL の各ライセンスです。その他の依存パッケージにも、それぞれのライセンスが適用されます。

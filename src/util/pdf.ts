@@ -1,11 +1,14 @@
-// unpdf 1.3 の型宣言は拡張子なしの相対パスを使うため、NodeNext で解決できる CommonJS 入口を使う。
-import unpdf = require("unpdf");
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
+import { getDocument, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const MAX_PAGES = 50;
 const IMAGE_DPI = 150;
-const canvasImport = () => import("@napi-rs/canvas");
 
-type PdfDocument = Awaited<ReturnType<typeof unpdf.getDocumentProxy>>;
+// PDF.js は末尾が "/" のディレクトリにファイル名を連結して読む。
+const pdfjsRoot = dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
+const dataDir = (name: string) => join(pdfjsRoot, name) + "/";
 
 export type PdfBlock =
   | { type: "text"; text: string }
@@ -13,14 +16,16 @@ export type PdfBlock =
 
 /** 先頭50ページを本文1件またはページごとの PNG に変換し、総ページ数と変換したページ数を添えて返す。 */
 export async function readPdf(buffer: Buffer, mode: "text" | "image") {
-  // 最初の読み込み時に PDF.js が仮の DOMMatrix を登録すると、後のグラデーション描画に失敗する。
-  const CanvasFactory = await unpdf.createIsomorphicCanvasFactory(canvasImport);
-  const pdf = await unpdf.getDocumentProxy(new Uint8Array(buffer), {
-    CanvasFactory,
-    // Node.js では埋め込みフォントの字形をパスとして描画する。
-    disableFontFace: true,
+  const pdf = await getDocument({
+    data: new Uint8Array(buffer),
+    // 非埋め込みフォントの CMap と標準フォント、JPEG 2000 などの画像の復号器を読む。
+    cMapUrl: dataDir("cmaps"),
+    standardFontDataUrl: dataDir("standard_fonts"),
+    wasmUrl: dataDir("wasm"),
+    // PDF 内の関数を eval で実行しない。
+    isEvalSupported: false,
     verbosity: 0,
-  });
+  }).promise;
   try {
     const totalPages = pdf.numPages;
     const pages = Math.min(totalPages, MAX_PAGES);
@@ -33,7 +38,7 @@ export async function readPdf(buffer: Buffer, mode: "text" | "image") {
   }
 }
 
-async function extractText(pdf: PdfDocument, pages: number): Promise<string> {
+async function extractText(pdf: PDFDocumentProxy, pages: number): Promise<string> {
   const parts: string[] = [];
   for (let n = 1; n <= pages; n++) {
     const page = await pdf.getPage(n);
@@ -47,16 +52,16 @@ async function extractText(pdf: PdfDocument, pages: number): Promise<string> {
   return parts.join("\n\n");
 }
 
-async function renderPages(pdf: PdfDocument, pages: number): Promise<PdfBlock[]> {
+async function renderPages(pdf: PDFDocumentProxy, pages: number): Promise<PdfBlock[]> {
   const images: PdfBlock[] = [];
   for (let n = 1; n <= pages; n++) {
-    const png = await unpdf.renderPageAsImage(pdf, n, {
-      canvasImport,
-      scale: IMAGE_DPI / 72,
-      toDataURL: true,
-    });
-    images.push({ type: "image", data: png.slice("data:image/png;base64,".length), mimeType: "image/png" });
-    (await pdf.getPage(n)).cleanup();
+    const page = await pdf.getPage(n);
+    const { width, height } = page.getViewport({ scale: 1 });
+    // 端数のある寸法は切り上げる。
+    const canvas = createCanvas(Math.ceil((width * IMAGE_DPI) / 72), Math.ceil((height * IMAGE_DPI) / 72));
+    await page.render({ canvas, viewport: page.getViewport({ scale: IMAGE_DPI / 72 }) }).promise;
+    images.push({ type: "image", data: canvas.toBuffer("image/png").toString("base64"), mimeType: "image/png" });
+    page.cleanup();
   }
   return images;
 }

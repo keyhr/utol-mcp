@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { PDFDocument, createCanvas, loadImage } from "@napi-rs/canvas";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -7,7 +8,17 @@ import { UtolClient } from "../src/browser/client.js";
 import { CacheStore } from "../src/cache/store.js";
 import { createMcpServer } from "../src/mcp/server.js";
 import { LocalFileSink } from "../src/tools/material-sink.js";
-import { readPdf } from "../src/util/pdf.js";
+import { readPdf, type PdfBlock } from "../src/util/pdf.js";
+
+const fixture = (name: string) => readFile(new URL(`./fixtures/${name}`, import.meta.url));
+
+async function pixels(block: PdfBlock | undefined) {
+  if (block?.type !== "image") throw new Error("PNG 画像が必要");
+  const image = await loadImage(Buffer.from(block.data, "base64"));
+  const ctx = createCanvas(image.width, image.height).getContext("2d");
+  ctx.drawImage(image, 0, 0);
+  return ctx.getImageData(0, 0, image.width, image.height);
+}
 
 it("グラデーションと文字を150 dpiのPNGに描画する", async () => {
   const document = new PDFDocument();
@@ -37,6 +48,32 @@ it("グラデーションと文字を150 dpiのPNGに描画する", async () => 
   // 図形だけ描画され、文字が消える退行を検出する。
   const textRegion = ctx.getImageData(0, 30, 150, 40);
   expect(textRegion.data.some((value, i) => i % 4 === 0 && value < 128)).toBe(true);
+});
+
+it("150 dpi で端数の出るページは寸法を切り上げる", async () => {
+  const document = new PDFDocument();
+  document.beginPage(73, 36);
+  document.endPage();
+  const { width, height } = await pixels((await readPdf(document.close(), "image")).blocks[0]);
+  expect([width, height]).toEqual([153, 75]);
+});
+
+it("埋め込みのない日本語フォントの本文を抽出し、文字を描画する", async () => {
+  const pdf = await fixture("japanese-cmap.pdf");
+  expect((await readPdf(pdf, "text")).blocks).toEqual([
+    { type: "text", text: expect.stringContaining("東京大学の講義資料") },
+  ]);
+  const { data } = await pixels((await readPdf(pdf, "image")).blocks[0]);
+  expect(data.some((value, i) => i % 4 === 0 && value < 128)).toBe(true);
+});
+
+it("JPEG 2000 の画像を描画する", async () => {
+  const { width, height, data } = await pixels((await readPdf(await fixture("jpx.pdf"), "image")).blocks[0]);
+  const center = (height / 2 * width + width / 2) * 4;
+  const [red, green, blue] = data.subarray(center, center + 3);
+  expect(blue).toBeGreaterThan(150);
+  expect(blue! - red!).toBeGreaterThan(100);
+  expect(blue! - green!).toBeGreaterThan(50);
 });
 
 describe("get_material の PDF 応答", () => {
