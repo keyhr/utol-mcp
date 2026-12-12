@@ -74,13 +74,10 @@ describe("get_announcement", () => {
   });
 
   afterAll(async () => {
-    const remaining = browser.contexts().length;
     await browser?.close();
-    expect(remaining).toBe(0);
   });
 
-  beforeEach(async () => {
-    detailRequests.length = 0;
+  async function openCourseFixture() {
     const context = await browser.newContext();
     // ブラウザ内の通信はすべて合成応答に閉じ、詳細取得の ID の組を記録する。
     await context.route("**/*", async (route) => {
@@ -103,7 +100,12 @@ describe("get_announcement", () => {
       }
       return route.abort();
     });
-    vi.spyOn(session, "launchContext").mockResolvedValue(context);
+    return context;
+  }
+
+  beforeEach(async () => {
+    detailRequests.length = 0;
+    vi.spyOn(session, "launchContext").mockImplementation(openCourseFixture);
     client = new UtolClient();
     server = createMcpServer({ client, cache, materialSink: new LocalFileSink() });
     vi.spyOn(client, "getHtml").mockImplementation(async (path) => {
@@ -123,6 +125,7 @@ describe("get_announcement", () => {
     await server.close();
     await client.close();
     vi.restoreAllMocks();
+    expect(browser.contexts().length).toBe(0);
   });
 
   async function call(name: string, args: Record<string, string> = {}) {
