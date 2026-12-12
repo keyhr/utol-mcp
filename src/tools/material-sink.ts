@@ -40,7 +40,7 @@ async function resolveDest(destPath: string | undefined, fileName: string): Prom
   }
   // 相対パスは既定ダウンロードディレクトリ基準で解決する。
   const dest = resolve(downloadsDir(), destPath);
-  // ディレクトリの指定（末尾スラッシュ or 既存ディレクトリ）には fileName を付与する。
+  // 末尾がスラッシュの場合と既存のディレクトリには、元のファイル名を付ける。
   if (destPath.endsWith("/") || (await isDirectory(dest))) {
     return join(dest, fileName);
   }
@@ -51,7 +51,7 @@ async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return false;
     }
     throw error;
