@@ -88,6 +88,8 @@ describe("提出状況", () => {
           <div class="block-under-area-btn"><a class="course_on_report_submission notSubmit"></a></div>` : ""}
       </form>`;
 
-    expect(parseAssignment(html)).toMatchObject({ ...expected, description: "「提出済み」の例を確認する。" });
+    const [task] = parseTaskList(`
+      <div><div class="tasklist-title"><a href="/report/submission?reportId=1">課題</a></div></div>`);
+    expect(parseAssignment(html, task!)).toMatchObject({ ...expected, description: "「提出済み」の例を確認する。" });
   });
 });

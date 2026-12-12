@@ -1,45 +1,29 @@
-import type { AssignmentDetail, Material } from "../schemas/index.js";
+import type { AssignmentDetail, AssignmentSummary, Material } from "../schemas/index.js";
 import { normalizeJstDateTime } from "../util/datetime.js";
-import { absoluteUrl, cleanText, extractIdnumber, load, parseSubmissionStatus } from "./util.js";
+import { absoluteUrl, cleanText, load, parseSubmissionStatus } from "./util.js";
 
 /**
- * 課題詳細ページ（/lms/course/report/submission）を抽出する（読み取りのみ）。
- * 提出フォームには触れない。タイトル・説明・締切・添付・提出状況を拾う。
- *
- * 実 HTML 構造（2026 時点で確認）:
- *   dl.course-header-detail 内に div.contents-detail.contents-vertical が並ぶ。
- *   各 div: dt.contents-header（ラベル）+ dd.contents-input-area（値）。
- *   - タイトル: dt「タイトル」→ dd 内 div テキスト
- *   - 内容: dt「内容」→ dd 内 #bodyEditor .ql-editor（Quill 描画、JS 実行が必要）
- *   - 添付ファイル: dt「添付ファイル」→ dd 内 a[href] リンク群
- *   - 提出期間: dt「提出期間」→ dd 内 span 群（開始 ～ 終了）
- *   - 期間外提出: dt「期間外提出」→ dd 内 div テキスト
- *   h1.course-title-txt = コース名、h1.contents-title-txt = 「課題提出」固定
+ * 一覧で照合した課題に、詳細画面の案内文・期間・添付・提出状況を加える。
+ * テストとアンケートは設問のエディタを除き、案内欄だけを読む。
  */
-export function parseAssignment(html: string, courseIdnumber?: string): AssignmentDetail {
+export function parseAssignment(html: string, summary: AssignmentSummary): AssignmentDetail {
   const $ = load(html);
 
-  const courseName = cleanText($("h1.course-title-txt").first().text()) || null;
-
-  // dl.course-header-detail 内のラベル付きフィールドを走査
+  // レポートは dt / dd、テストとアンケートは div の見出しと値が対になっている。
   const fields = new Map<string, ReturnType<typeof $>>();
-  $("dl.course-header-detail .contents-detail").each((_, el) => {
-    const $el = $(el);
-    const label = cleanText($el.find("dt").first().text());
-    if (label) fields.set(label, $el.find("dd").first());
+  const header = $("dl.course-header-detail, #examinationTakeForm .contents-list, #surveysTakeForm .course-header-detail");
+  header.find(".contents-detail").each((_, el) => {
+    const $row = $(el);
+    const label = cleanText($row.children("dt, .contents-header").first().text());
+    if (label) fields.set(label, $row.children("dd, .contents-input-area").first());
   });
 
-  const title = cleanText(fields.get("タイトル")?.text() ?? "") || null;
-
-  // 内容: Quill エディタ (.ql-editor) の描画済みテキストを取得
-  const $descDd = fields.get("内容");
-  const description = $descDd
-    ? extractQuillText($descDd) || cleanText($descDd.text()) || null
-    : null;
-
-  // 提出期間: "2026/06/25 13:10 ～ 2026/07/17 17:00" のような形式
-  const periodText = cleanText(fields.get("提出期間")?.text() ?? "");
-  const [openRaw, dueRaw] = splitPeriod(periodText);
+  const title = fields.get("タイトル") ?? fields.get("アンケート名");
+  const body = fields.get("内容") ?? fields.get("テスト内容") ?? fields.get("アンケート内容");
+  const period = fields.get("提出期間") ?? fields.get("解答期間") ?? fields.get("回答期間");
+  // テストの区切り記号は CSS で表示され、HTML には空の span だけがある。
+  period?.find(".contents-time-to").text("～");
+  const [openRaw, dueRaw] = splitPeriod(cleanText(period?.text()));
 
   // 添付ファイル
   const attachments: Material[] = [];
@@ -61,7 +45,7 @@ export function parseAssignment(html: string, courseIdnumber?: string): Assignme
     });
   });
 
-  // 提出前後で同じボタンが出るため、提出フォーム内の提出状況欄を読む。
+  // 未提出のレポートなど、詳細に提出状況欄がない場合は一覧の状態を保つ。
   const $status = $("#reportSubmissionForm div.course-header-detail > .contents-detail")
     .filter((_, el) =>
       /^(提出状況|submission status)$/i.test(cleanText($(el).children(".contents-header").text())),
@@ -70,19 +54,14 @@ export function parseAssignment(html: string, courseIdnumber?: string): Assignme
     .children(".contents-input-area");
 
   return {
-    id: null,
-    courseIdnumber: courseIdnumber ?? extractIdnumber($.html() ?? ""),
-    courseName,
-    title: title || "(無題の課題)",
-    kind: /テスト|test/i.test(title ?? "") ? "test" : "assignment",
-    dueAt: normalizeJstDateTime(dueRaw),
+    ...summary,
+    courseName: cleanText($("h1.course-title-txt").first().text()) || summary.courseName,
+    title: cleanText(title?.text()) || summary.title,
+    dueAt: normalizeJstDateTime(dueRaw) ?? summary.dueAt,
     openAt: normalizeJstDateTime(openRaw),
-    ...parseSubmissionStatus($status.text()),
-    contentsType: null,
-    contentsId: null,
-    description,
+    ...($status.length ? parseSubmissionStatus($status.text()) : {}),
+    description: body ? extractQuillText(body) || cleanText(body.text()) || null : null,
     attachments,
-    url: null,
   };
 }
 

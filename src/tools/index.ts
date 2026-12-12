@@ -337,7 +337,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   // --- get_assignment ---
   server.tool(
     "get_assignment",
-    "1 つの課題の詳細（説明本文・締切・添付ファイル・提出状況）を取得する" +
+    "課題・テスト・アンケート1件の詳細（説明本文・締切・添付ファイル・提出状況）を取得する" +
       "（宿題・レポート・提出物の中身/内容・assignment detail）。" +
       "読み取りのみ・受講登録済みコースのみ。全科目の課題一覧は list_assignments。",
     {
@@ -348,10 +348,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       try {
         assertToolAllowed("get_assignment", extra);
         await requireEnrolledCourse(deps, idnumber);
-        const html = await deps.client.renderHtml(await assignmentPath(deps, idnumber, url), {
-          waitFor: ".ql-editor",
-        });
-        return ok(parseAssignment(html, idnumber));
+        const { path, assignment } = await findAssignment(deps, idnumber, url);
+        const html = await deps.client.renderHtml(path, { waitFor: "#bodyEditor .ql-editor" });
+        return ok(parseAssignment(html, assignment));
       } catch (err) {
         return fail(err);
       }
@@ -780,12 +779,13 @@ async function searchCourses(
  * UTOL には GET で状態が変わるページ（受講登録解除など）があるため、任意のパスは開かない。
  * 課題一覧を先に見るのは、直前の list_assignments のキャッシュで判定を済ませるため。
  */
-async function assignmentPath(deps: ToolDeps, idnumber: string, url: string): Promise<string> {
+async function findAssignment(deps: ToolDeps, idnumber: string, url: string) {
   const path = toPath(url);
-  const listed = (assignments: { url: string | null }[]) =>
-    assignments.some((a) => a.url !== null && toPath(a.url) === path);
-  const tasks = (await fetchTaskList(deps)).filter((t) => t.courseIdnumber === idnumber);
-  if (listed(tasks) || listed((await fetchCourseDetail(deps, idnumber)).assignments)) return path;
+  const matches = (a: AssignmentSummary) =>
+    a.courseIdnumber === idnumber && a.url !== null && toPath(a.url) === path;
+  const assignment = (await fetchTaskList(deps)).find(matches)
+    ?? (await fetchCourseDetail(deps, idnumber)).assignments.find(matches);
+  if (assignment) return { path, assignment };
   throw new AccessBoundaryError(
     `指定された url はコース ${idnumber} の課題として見つかりません。` +
       "list_assignments または get_course が返した、このコースの課題の url を渡してください。",
