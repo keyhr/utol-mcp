@@ -137,7 +137,10 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
     const contentId = ($link.attr("onclick") ?? "").match(COURSE_ANNOUNCEMENT_ONCLICK)?.[1] ?? null;
     announcements.push({
       title,
-      postedAt: normalizeJstDateTime(cleanText($row.find("[class*='date'], [class*='update']").first().text())),
+      // 掲載期間の最初の span が開始日時。
+      postedAt: normalizeJstDateTime(
+        cleanText($row.find(".course-view-information-period > span, [class*='date'], [class*='update']").first().text()),
+      ),
       courseIdnumber: idnumber,
       contentId,
       url: null,
