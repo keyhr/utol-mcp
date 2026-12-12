@@ -15,6 +15,8 @@ const reportPath = (course: string, reportId: string) =>
 const coursePageReport = reportPath(idnumber, "1");
 const taskListReport = reportPath(idnumber, "2");
 const otherCourseReport = reportPath(otherCourse, "3");
+const examination = `/lms/course/examination/taketop?idnumber=${idnumber}&examinationId=9`;
+const survey = `/lms/course/surveys/take?idnumber=${idnumber}&surveyId=10`;
 const attr = (value: string) => value.replaceAll("&", "&amp;");
 
 const pages = new Map([
@@ -35,7 +37,7 @@ const pages = new Map([
     </div>
     <div id="examinationList">
       <div class="course-result-list">
-        <a class="course-view-examination-name" href="/lms/course/examination/taketop?idnumber=${idnumber}&amp;examinationId=9">理解度確認</a>
+        <a class="course-view-examination-name" href="${attr(examination)}">理解度確認</a>
         <div class="course-view-examination-period">
           <span>2026/10/01 09:00 ～</span><span>2026/10/31 24:00</span>
         </div>
@@ -46,8 +48,13 @@ const pages = new Map([
         <a class="course-view-report-name" href="${attr(coursePageReport)}">講義ページの課題</a>
       </div>
     </div>`],
-  [UTOL_PATHS.task, [taskListReport, otherCourseReport].map((href) => `
-    <div><div class="tasklist-title"><a href="${attr(href)}">一覧の課題</a></div></div>`).join("")],
+  [UTOL_PATHS.task, `
+    <div>
+      <div class="tasklist-title"><a href="${attr(taskListReport)}">一覧の課題</a></div>
+      <div class="tasklist-status"><a data-idnumber="${idnumber}" data-contentid="2" data-contentstype="1">未提出</a></div>
+    </div>
+    <div><div class="tasklist-title"><a href="${attr(otherCourseReport)}">別の科目の課題</a></div></div>
+    <div><div class="tasklist-title"><a href="${attr(survey)}">アンケート</a></div></div>`],
 ]);
 const assignmentHtml = `
   <dl class="course-header-detail">
@@ -179,7 +186,7 @@ describe("get_assignment", () => {
 
     const detail = json(await call("get_assignment", { idnumber, url: assignment.url }));
 
-    expect(detail).toMatchObject({ courseIdnumber: idnumber, title: "第1回レポート" });
+    expect(detail).toMatchObject({ courseIdnumber: idnumber, title: "第1回レポート", contentsId: "1", url: assignment.url });
     expect(renderHtml).toHaveBeenCalledTimes(1);
     expect(renderHtml).toHaveBeenCalledWith(coursePageReport, expect.anything());
   });
@@ -191,11 +198,53 @@ describe("get_assignment", () => {
 
     const detail = json(await call("get_assignment", { idnumber, url }));
 
-    expect(detail).toMatchObject({ courseIdnumber: idnumber, title: "第1回レポート" });
+    expect(detail).toMatchObject({
+      courseIdnumber: idnumber, title: "第1回レポート", id: "2", contentsId: "2", contentsType: "1",
+      statusText: "未提出", submitted: false, noSubmission: false, url,
+    });
     expect(renderHtml).toHaveBeenCalledTimes(1);
     expect(renderHtml).toHaveBeenCalledWith(taskListReport, expect.anything());
     // 受講登録の確認に使う時間割だけを取得し、課題一覧も講義ページも取り直さない。
     expect(getHtml.mock.calls.map(([path]) => path)).toEqual([UTOL_PATHS.timetable]);
+  });
+
+  it("提出状況欄があれば一覧よりも詳細の表示を優先する", async () => {
+    renderHtml.mockResolvedValueOnce(`
+      <form id="reportSubmissionForm">
+        ${assignmentHtml.replace("第1回レポート", "テスト結果のレポート")}
+        <div class="course-header-detail"><div class="contents-detail">
+          <div class="contents-header">提出状況</div><div class="contents-input-area">期限内提出</div>
+        </div></div>
+      </form>`);
+    const detail = json(await call("get_assignment", { idnumber, url: taskListReport }));
+    expect(detail).toMatchObject({ kind: "assignment", statusText: "期限内提出", submitted: true });
+  });
+
+  it.each([
+    { kind: "test", url: examination, id: "9", form: "examinationTakeForm", group: "contents-list",
+      title: "タイトル", body: "テスト内容", period: "解答期間", separator: '<span class="contents-time-to"></span>' },
+    { kind: "questionnaire", url: survey, id: "10", form: "surveysTakeForm", group: "course-header-detail",
+      title: "アンケート名", body: "アンケート内容", period: "回答期間", separator: "<span>～</span>" },
+  ])("$kind の案内文と期間を読み取り、設問を本文に含めない", async (item) => {
+    const field = (label: string, value: string) => `
+      <div class="contents-detail contents-vertical">
+        <div class="contents-header">${label}</div>
+        <div class="contents-input-area">${value}</div>
+      </div>`;
+    renderHtml.mockResolvedValueOnce(`
+      <form id="${item.form}">
+        <div class="${item.group}">
+          ${field(item.title, "<span>第1回</span>")}
+          ${field(item.body, '<div class="ql-editor"><p>案内文</p></div>')}
+          ${field(item.period, `<span>2026/10/01 09:00</span>${item.separator}<span>2026/10/31 24:00</span>`)}
+        </div>
+        <div class="ql-editor">設問</div>
+      </form>`);
+    const detail = json(await call("get_assignment", { idnumber, url: item.url }));
+    expect(detail).toMatchObject({
+      kind: item.kind, title: "第1回", contentsId: item.id, url: UTOL_ORIGIN + item.url,
+      description: "案内文", openAt: "2026-10-01T09:00:00+09:00", dueAt: "2026-11-01T00:00:00+09:00",
+    });
   });
 
   it.each([
