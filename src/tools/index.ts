@@ -99,14 +99,15 @@ async function fetchTaskList(deps: ToolDeps, force = false) {
  * 受講登録中コースであることを保証する（保護された内部コンテンツ向けガード）。
  * 受講登録外コースの内部ページ取得を方針上ブロックする。
  */
-async function assertEnrolled(deps: ToolDeps, idnumber: string): Promise<void> {
-  const courses = await fetchCourses(deps);
-  if (!courses.some((c) => c.idnumber === idnumber)) {
+async function requireEnrolledCourse(deps: ToolDeps, idnumber: string): Promise<CourseSummary> {
+  const course = (await fetchCourses(deps)).find((c) => c.idnumber === idnumber);
+  if (!course) {
     throw new AccessBoundaryError(
       `コース ${idnumber} は受講登録中の一覧に見つかりません。` +
         "受講登録外コースの教材・課題等の内部コンテンツは取得できません（公開情報はシラバス/検索を利用してください）。",
     );
   }
+  return course;
 }
 
 /** 切替用の識別子が一致する行を一意に特定する。 */
@@ -163,13 +164,8 @@ async function fetchMaterial(
   idnumber: string,
   resourceId: string,
 ): Promise<Material> {
-  await assertEnrolled(deps, idnumber);
-  const course = await deps.cache.getOrFetch(`course:${idnumber}`, async () =>
-    parseCourse(
-      await deps.client.getHtml(`${UTOL_PATHS.course}?idnumber=${encodeURIComponent(idnumber)}`),
-      idnumber,
-    ),
-  );
+  await requireEnrolledCourse(deps, idnumber);
+  const course = await fetchCourseDetail(deps, idnumber);
   const material = course.materials.find((m) => m.resourceId === resourceId);
   if (!material) {
     throw new UtolError(`resourceId=${resourceId} の教材が見つかりません。`);
@@ -255,7 +251,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "get_course",
     "1 つの講義の詳細（お知らせ・教材/資料一覧・課題一覧）を取得する" +
       "（授業ページ・科目ページ・講義トップ・course detail）。受講登録中コースのみ。" +
-      "お知らせ本文は get_announcement、教材の中身は get_material、課題の詳細は get_assignment、講義の一覧は list_courses。",
+      "リンク教材は url、ファイル教材は resourceId を返す。" +
+      "お知らせ本文は get_announcement、ファイルの中身は get_material、課題の詳細は get_assignment、講義の一覧は list_courses。",
     {
       idnumber: z.string().describe("コースの idnumber（例: 2025_0340_FEN-EE3902E1_01）"),
       refresh: z.boolean().optional(),
@@ -263,20 +260,21 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ idnumber, refresh }, extra) => {
       try {
         assertToolAllowed("get_course", extra);
-        await assertEnrolled(deps, idnumber);
+        const course = await requireEnrolledCourse(deps, idnumber);
         const detail = await fetchCourseDetail(deps, idnumber, refresh === true);
         // 出力を軽量化: download_material は内部で resourceId から再取得するため、
         // ここでは要点のみ返す（objectName 等の内部パスは出力しない）。
         return ok({
           idnumber: detail.idnumber,
           name: detail.name,
-          teachers: detail.teachers,
+          teachers: course.teachers,
           syllabusUrl: detail.syllabusUrl,
           url: detail.url,
           announcements: detail.announcements,
           materials: detail.materials.map((m) => ({
             title: m.title,
             resourceId: m.resourceId,
+            url: m.downloadUrl ?? undefined,
             updatedAt: m.updatedAt,
           })),
           assignments: detail.assignments.map((a) => ({
@@ -308,7 +306,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ idnumber, contentId }, extra) => {
       try {
         assertToolAllowed("get_announcement", extra);
-        await assertEnrolled(deps, idnumber);
+        await requireEnrolledCourse(deps, idnumber);
         const detail = await deps.client.readAnnouncement(idnumber, contentId);
         if (!detail) throw new UtolError("指定されたお知らせがヘッダーにもコース内にも見つかりません。");
         return ok({ courseIdnumber: idnumber, contentId, ...detail });
@@ -349,7 +347,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ idnumber, url }, extra) => {
       try {
         assertToolAllowed("get_assignment", extra);
-        await assertEnrolled(deps, idnumber);
+        await requireEnrolledCourse(deps, idnumber);
         const html = await deps.client.renderHtml(await assignmentPath(deps, idnumber, url), {
           waitFor: ".ql-editor",
         });
@@ -569,7 +567,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       const auditTarget = { idnumber, contentsId, contentsType, noSubmission };
       try {
         assertToolAllowed("set_task_no_submission", extra);
-        await assertEnrolled(deps, idnumber);
+        await requireEnrolledCourse(deps, idnumber);
         const csrf = parseTaskCsrf(await deps.client.getHtml(UTOL_PATHS.task));
         if (!csrf) throw new UtolError("CSRF トークンを取得できませんでした。");
         const listHtml = await deps.client.getTaskListForCourse(idnumber, csrf);
@@ -702,12 +700,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ idnumber, confirm }, extra) => {
       try {
         assertToolAllowed("unregister_course", extra);
-        await assertEnrolled(deps, idnumber);
-        const courses = await fetchCourses(deps);
-        const target = courses.find((c) => c.idnumber === idnumber);
+        const target = await requireEnrolledCourse(deps, idnumber);
         const preview = {
           action: "unregister_course",
-          target: { idnumber, name: target?.name ?? null },
+          target: { idnumber, name: target.name },
           reversible: false,
           reversibleNote:
             "受講登録解除は提出物等のコースデータ喪失につながる可能性があります。再登録で戻せない場合があるため慎重に判断してください。",
