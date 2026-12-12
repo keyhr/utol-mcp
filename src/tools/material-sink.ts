@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { downloadsDir } from "../config.js";
 
 /** ダウンロードした教材バイト列。 */
@@ -28,7 +28,7 @@ export class LocalFileSink implements MaterialSink {
     opts: { destPath?: string },
   ): Promise<Record<string, unknown>> {
     const dest = await resolveDest(opts.destPath, material.fileName);
-    await mkdir(dirOf(dest), { recursive: true });
+    await mkdir(dirname(dest), { recursive: true });
     await writeFile(dest, material.buffer);
     return { delivery: "saved", saved: dest, fileName: material.fileName, bytes: material.bytes };
   }
@@ -38,17 +38,22 @@ async function resolveDest(destPath: string | undefined, fileName: string): Prom
   if (!destPath) {
     return join(downloadsDir(), fileName);
   }
-  // ディレクトリらしき指定（末尾スラッシュ or 既存ディレクトリ）には fileName を付与する。
-  if (destPath.endsWith("/")) {
-    return join(destPath, fileName);
+  // 相対パスは既定ダウンロードディレクトリ基準で解決する。
+  const dest = resolve(downloadsDir(), destPath);
+  // ディレクトリの指定（末尾スラッシュ or 既存ディレクトリ）には fileName を付与する。
+  if (destPath.endsWith("/") || (await isDirectory(dest))) {
+    return join(dest, fileName);
   }
-  if (!isAbsolute(destPath)) {
-    // 相対パスは既定ダウンロードディレクトリ基準で解決する。
-    return join(downloadsDir(), destPath);
-  }
-  return destPath;
+  return dest;
 }
 
-function dirOf(p: string): string {
-  return p.slice(0, p.lastIndexOf("/")) || "/";
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
 }
