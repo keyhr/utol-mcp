@@ -73,9 +73,10 @@ describe("get_announcement", () => {
     browser = await chromium.launch();
   });
 
+  // Playwright は Chromium の終了を最大30秒待つ。後片付けの前に Vitest が打ち切らないようにする。
   afterAll(async () => {
     await browser?.close();
-  });
+  }, 35_000);
 
   async function openCourseFixture() {
     const context = await browser.newContext();
