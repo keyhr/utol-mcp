@@ -74,7 +74,9 @@ describe("get_announcement", () => {
   });
 
   afterAll(async () => {
+    const remaining = browser.contexts().length;
     await browser?.close();
+    expect(remaining).toBe(0);
   });
 
   beforeEach(async () => {
