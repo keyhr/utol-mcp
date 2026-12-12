@@ -21,8 +21,26 @@ const pages = new Map([
   [UTOL_PATHS.timetable, `
     <div id="selectTimetable"></div>
     <div class="timetable-course-top-btn" id="${idnumber}"><a>架空の科目</a></div>
+    <div class="div-table-cell-detail"><span>担当 甲</span><span>担当 乙</span></div>
     <div class="timetable-course-top-btn" id="${otherCourse}"><a>別の科目</a></div>`],
   [`${UTOL_PATHS.course}?idnumber=${idnumber}`, `
+    <div id="materialList">
+      <div class="course-result-list materialCss">
+        <div class="course-view-material-file-name">
+          <span class="resource_Id">123</span>
+          <a class="material-file-name link-txt" href="https://example.edu/intro">解説動画</a>
+        </div>
+        <div class="course-view-material-update">2026/10/01</div>
+      </div>
+    </div>
+    <div id="examinationList">
+      <div class="course-result-list">
+        <a class="course-view-examination-name" href="/lms/course/examination/taketop?idnumber=${idnumber}&amp;examinationId=9">理解度確認</a>
+        <div class="course-view-examination-period">
+          <span>2026/10/01 09:00 ～</span><span>2026/10/31 24:00</span>
+        </div>
+      </div>
+    </div>
     <div id="reportList">
       <div class="course-result-list sortReportBlock">
         <a class="course-view-report-name" href="${attr(coursePageReport)}">講義ページの課題</a>
@@ -90,6 +108,17 @@ describe("get_assignment", () => {
     if (result.isError || first?.type !== "text") throw new Error(`JSON 応答ではありません: ${JSON.stringify(result)}`);
     return JSON.parse(first.text);
   }
+
+  it("講義詳細には時間割の担当教員、リンク教材、テストの締切も表示する", async () => {
+    const course = json(await call("get_course", { idnumber }));
+    expect(course.teachers).toEqual(["担当 甲", "担当 乙"]);
+    expect(course.materials).toEqual([
+      { title: "解説動画", url: "https://example.edu/intro", resourceId: null, updatedAt: "2026-10-01T00:00:00+09:00" },
+    ]);
+    expect(course.assignments).toContainEqual(expect.objectContaining({
+      kind: "test", contentsId: "9", dueAt: "2026-11-01T00:00:00+09:00",
+    }));
+  });
 
   it("get_course が返した課題の url で詳細を開く", async () => {
     const [assignment] = json(await call("get_course", { idnumber })).assignments;
