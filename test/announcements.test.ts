@@ -183,11 +183,12 @@ describe("お知らせの掲載日時", () => {
       <div id="ctrl_menu_info">
         <a class="header-control-colomn" data1="2001" data2="${idnumber}"><span class="info_title">2099/01/20 休講のお知らせ</span></a>
         <a class="header-control-colomn" data1="2002" data2="${idnumber}"><span class="info_title">${title}</span><span class="info_date">2099/01/10 10:00</span></a>
+        <a class="header-control-colomn" data1="2005" data2="${idnumber}"><span class="info_title"><span class="event-date">2099/01/20</span> 休講のお知らせ</span></a>
       </div>
       <div id="ctrl_menu_notification">
         <a class="header-control-colomn" href="/updateinfo/transition?module=info&amp;idnumber=${idnumber}">2099/01/09 08:30 お知らせが更新されました</a>
       </div>`;
-    expect(parseHeaderAnnouncements(html).map((a) => a.postedAt)).toEqual([null, "2099-01-10T10:00:00+09:00"]);
+    expect(parseHeaderAnnouncements(html).map((a) => a.postedAt)).toEqual([null, "2099-01-10T10:00:00+09:00", null]);
     expect(parseHeaderUpdates(html).map((u) => u.at)).toEqual(["2099-01-09T08:30:00+09:00"]);
   });
 
@@ -202,10 +203,17 @@ describe("お知らせの掲載日時", () => {
           <a class="course-view-information-name" onclick="InfoDetailCourseTop(event,2004);">${title}</a>
           <span class="course-view-information-update">2099/01/05 08:00</span>
         </div>
+        <div class="course-result-list">
+          <a class="course-view-information-name" onclick="InfoDetailCourseTop(event,2006);">${title}</a>
+          <span class="course-view-information-update-icon">NEW</span>
+          <span class="course-view-information-update">2099/01/13 08:00</span>
+          <div class="course-view-information-period"><span>2099/01/11 15:32</span><span class="contents-time-to"></span><span>2099/01/14 09:00</span></div>
+        </div>
       </div>`;
     expect(parseCourse(html, idnumber).announcements.map((a) => a.postedAt)).toEqual([
       "2099-01-11T15:32:00+09:00",
       "2099-01-05T08:00:00+09:00",
+      "2099-01-11T15:32:00+09:00",
     ]);
   });
 });

@@ -135,12 +135,13 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
     if (!title) return;
     // 時間割ヘッダーの data1 と同じお知らせ ID がコース内ではクリック処理に入る。
     const contentId = ($link.attr("onclick") ?? "").match(COURSE_ANNOUNCEMENT_ONCLICK)?.[1] ?? null;
+    // 掲載期間の最初の span が開始日時。DOM の並びに左右されないよう掲載期間を先に探す。
+    const postedText =
+      cleanText($row.find(".course-view-information-period > span").first().text()) ||
+      cleanText($row.find("[class*='date'], [class*='update']").first().text());
     announcements.push({
       title,
-      // 掲載期間の最初の span が開始日時。
-      postedAt: normalizeJstDateTime(
-        cleanText($row.find(".course-view-information-period > span, [class*='date'], [class*='update']").first().text()),
-      ),
+      postedAt: normalizeJstDateTime(postedText),
       courseIdnumber: idnumber,
       contentId,
       url: null,
