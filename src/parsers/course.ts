@@ -34,8 +34,15 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
   const materials: Material[] = [];
   $("#materialList .course-result-list, .course-result-list.materialCss").each((_, el) => {
     const $row = $(el);
-    const title = cleanText($row.find("label.material-file-name, .course-view-material-file-name label").first().text());
+    const $link = $row.find("a.material-file-name[href]").first();
+    const $name = $link.length
+      ? $link
+      : $row.find("label.material-file-name, .course-view-material-file-name label").first();
+    const title = cleanText($name.text());
     if (!title) return;
+    // リンク教材の行にも resource_Id があるが、ファイルの取得には使えない。
+    const isLink = $link.length > 0;
+    const link = isLink ? absoluteUrl($link.attr("href")) : null;
     const resourceId =
       cleanText($row.find(".resource_Id").first().text()) ||
       (($row.attr("id") ?? "").match(/material(\d+)/)?.[1] ?? null);
@@ -45,13 +52,13 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
       null;
     materials.push({
       title,
-      resourceId: resourceId || null,
+      resourceId: isLink ? null : resourceId,
       contentId,
       fileId: null,
       fileName: cleanText($row.find(".fileName").first().text()) || null,
       objectName: cleanText($row.find(".objectName").first().text()) || null,
       openEndDate: cleanText($row.find(".openEndDate").first().text()) || null,
-      downloadUrl: null, // 教材DLは2段階GET（make/tempfile → setfiledown）。download_material で実行。
+      downloadUrl: link,
       updatedAt: normalizeJstDateTime(
         cleanText($row.find(".course-view-material-update").first().text()),
       ),
@@ -90,13 +97,16 @@ export function parseCourse(html: string, idnumber: string): CourseDetail {
     if (!title) return;
     const href = $a.attr("href") ?? "";
     const examId = href.match(/examinationId=([^&]+)/)?.[1] ?? null;
+    const dueText =
+      cleanText($row.find(".course-view-examination-period > span:nth-of-type(2)").first().text()) ||
+      cleanText($row.find("[class*='time-end'], [class*='deadline']").first().text());
     assignments.push({
       id: examId,
       courseIdnumber: idnumber,
       courseName: name,
       title,
       kind: "test",
-      dueAt: normalizeJstDateTime(cleanText($row.find("[class*='time-end'], [class*='deadline']").first().text())),
+      dueAt: normalizeJstDateTime(dueText),
       ...parseSubmissionStatus($row.find("[class*='status']").first().text()),
       contentsType: "2",
       contentsId: examId,
