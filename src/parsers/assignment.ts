@@ -11,15 +11,17 @@ export function parseAssignment(html: string, summary: AssignmentSummary): Assig
 
   // レポートは dt / dd、テストとアンケートは div の見出しと値が対になっている。
   const fields = new Map<string, ReturnType<typeof $>>();
-  const header = $("dl.course-header-detail, #examinationTakeForm .contents-list, #surveysTakeForm .course-header-detail");
+  const header = $(
+    "dl.course-header-detail, #examinationTakeForm .contents-list, #surveysTakeForm .course-header-detail",
+  ).first();
   header.find(".contents-detail").each((_, el) => {
     const $row = $(el);
     const label = cleanText($row.children("dt, .contents-header").first().text());
-    if (label) fields.set(label, $row.children("dd, .contents-input-area").first());
+    if (label && !fields.has(label)) fields.set(label, $row.children("dd, .contents-input-area").first());
   });
 
   const title = fields.get("タイトル") ?? fields.get("アンケート名");
-  const body = fields.get("内容") ?? fields.get("テスト内容") ?? fields.get("アンケート内容");
+  const body = fields.get("テスト内容") ?? fields.get("アンケート内容") ?? fields.get("内容");
   const period = fields.get("提出期間") ?? fields.get("解答期間") ?? fields.get("回答期間");
   // テストの区切り記号は CSS で表示され、HTML には空の span だけがある。
   period?.find(".contents-time-to").text("～");
@@ -53,13 +55,15 @@ export function parseAssignment(html: string, summary: AssignmentSummary): Assig
     .first()
     .children(".contents-input-area");
 
+  const statusText = cleanText($status.text());
+
   return {
     ...summary,
     courseName: cleanText($("h1.course-title-txt").first().text()) || summary.courseName,
     title: cleanText(title?.text()) || summary.title,
     dueAt: normalizeJstDateTime(dueRaw) ?? summary.dueAt,
     openAt: normalizeJstDateTime(openRaw),
-    ...($status.length ? parseSubmissionStatus($status.text()) : {}),
+    ...(statusText ? parseSubmissionStatus(statusText) : {}),
     description: body ? extractQuillText(body) || cleanText(body.text()) || null : null,
     attachments,
   };
@@ -89,8 +93,8 @@ function extractQuillText($dd: ReturnType<ReturnType<typeof load>>): string | nu
 
 /** "2026/06/25 13:10 ～ 2026/07/17 17:00" → [open, due] */
 function splitPeriod(text: string): [string | null, string | null] {
-  const m = text.match(/^(.+?)\s*[～~〜]\s*(.+)$/);
-  if (m) return [m[1]!.trim(), m[2]!.trim()];
+  const m = text.match(/^(.*?)\s*[～~〜]\s*(.*)$/);
+  if (m) return [m[1]!.trim() || null, m[2]!.trim() || null];
   return [null, text || null];
 }
 

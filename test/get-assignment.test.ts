@@ -208,7 +208,7 @@ describe("get_assignment", () => {
     expect(getHtml.mock.calls.map(([path]) => path)).toEqual([UTOL_PATHS.timetable]);
   });
 
-  it("提出状況欄があれば一覧よりも詳細の表示を優先する", async () => {
+  it("提出状況欄があれば一覧よりも詳細の表示を優先し、空欄なら一覧の状態を残す", async () => {
     renderHtml.mockResolvedValueOnce(`
       <form id="reportSubmissionForm">
         ${assignmentHtml.replace("第1回レポート", "テスト結果のレポート")}
@@ -216,8 +216,44 @@ describe("get_assignment", () => {
           <div class="contents-header">提出状況</div><div class="contents-input-area">期限内提出</div>
         </div></div>
       </form>`);
-    const detail = json(await call("get_assignment", { idnumber, url: taskListReport }));
-    expect(detail).toMatchObject({ kind: "assignment", statusText: "期限内提出", submitted: true });
+    const submitted = json(await call("get_assignment", { idnumber, url: taskListReport }));
+    expect(submitted).toMatchObject({ kind: "assignment", statusText: "期限内提出", submitted: true });
+
+    renderHtml.mockResolvedValueOnce(`
+      <form id="reportSubmissionForm">
+        ${assignmentHtml}
+        <div class="course-header-detail"><div class="contents-detail">
+          <div class="contents-header">提出状況</div><div class="contents-input-area">   </div>
+        </div></div>
+      </form>`);
+    const emptyStatus = json(await call("get_assignment", { idnumber, url: taskListReport }));
+    expect(emptyStatus).toMatchObject({ kind: "assignment", statusText: "未提出", submitted: false, noSubmission: false });
+  });
+
+  it("設問ブロックの「内容」で案内文を上書きせず、終了日時のない期間では開始日時を締切にしない", async () => {
+    const field = (label: string, value: string) => `
+      <div class="contents-detail contents-vertical">
+        <div class="contents-header">${label}</div>
+        <div class="contents-input-area">${value}</div>
+      </div>`;
+    renderHtml.mockResolvedValueOnce(`
+      <form id="examinationTakeForm">
+        <div class="contents-list">
+          ${field("タイトル", "<span>第1回</span>")}
+          ${field("テスト内容", '<div id="bodyEditor"><div class="ql-editor"><p>案内文</p></div></div>')}
+          ${field("解答期間", '<span>2026/10/01 09:00</span><span class="contents-time-to"></span><span></span>')}
+        </div>
+        <div class="contents-list">
+          ${field("内容", '<div class="ql-editor"><p>設問の本文</p></div>')}
+        </div>
+      </form>`);
+    const detail = json(await call("get_assignment", { idnumber, url: examination }));
+    expect(detail).toMatchObject({
+      kind: "test",
+      description: "案内文",
+      openAt: "2026-10-01T09:00:00+09:00",
+      dueAt: "2026-11-01T00:00:00+09:00",
+    });
   });
 
   it.each([
