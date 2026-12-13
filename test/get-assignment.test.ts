@@ -99,7 +99,7 @@ describe("get_assignment", () => {
     await server.close();
   });
 
-  async function call(name: string, args: Record<string, string> = {}) {
+  async function call(name: string, args: Record<string, unknown> = {}) {
     return CallToolResultSchema.parse(await mcp.callTool({ name, arguments: args }));
   }
 
@@ -117,6 +117,59 @@ describe("get_assignment", () => {
     ]);
     expect(course.assignments).toContainEqual(expect.objectContaining({
       kind: "test", contentsId: "9", dueAt: "2026-11-01T00:00:00+09:00",
+    }));
+  });
+
+  it("refresh 指定時は時間割の担当教員も再取得する", async () => {
+    expect(json(await call("get_course", { idnumber })).teachers).toEqual(["担当 甲", "担当 乙"]);
+    getHtml.mockImplementationOnce(async () => pages.get(UTOL_PATHS.timetable)!.replace("担当 甲", "担当 丙"));
+
+    const refreshed = json(await call("get_course", { idnumber, refresh: true }));
+    expect(refreshed.teachers).toEqual(["担当 丙", "担当 乙"]);
+  });
+
+  it("リンク教材の href が無効でも resourceId を返さず、テスト期限は終了日時を優先する", async () => {
+    getHtml.mockImplementationOnce(async () => pages.get(UTOL_PATHS.timetable)!);
+    getHtml.mockImplementationOnce(async () => `
+      <div id="materialList">
+        <div class="course-result-list materialCss">
+          <div class="course-view-material-file-name">
+            <span class="resource_Id">555</span>
+            <label><a class="material-file-name link-txt" href="https://example.edu/wrapped">入れ子リンク</a></label>
+          </div>
+        </div>
+        <div class="course-result-list materialCss">
+          <div class="course-view-material-file-name">
+            <span class="resource_Id">556</span>
+            <a class="material-file-name link-txt" href="javascript:void(0)">無効リンク</a>
+          </div>
+        </div>
+        <div class="course-result-list materialCss">
+          <div class="course-view-material-file-name">
+            <span class="resource_Id">557</span>
+            <a class="material-file-name link-txt" href="">空リンク</a>
+          </div>
+        </div>
+      </div>
+      <div id="examinationList">
+        <div class="course-result-list">
+          <a class="course-view-examination-name" href="/lms/course/examination/taketop?idnumber=${idnumber}&amp;examinationId=11">期末テスト</a>
+          <div class="examination-deadline">
+            <div class="course-view-examination-period">
+              <span>2026/10/01 09:00 ～</span><span>2026/10/31 24:00</span>
+            </div>
+          </div>
+        </div>
+      </div>`);
+
+    const course = json(await call("get_course", { idnumber }));
+    expect(course.materials).toEqual([
+      { title: "入れ子リンク", url: "https://example.edu/wrapped", resourceId: null, updatedAt: null },
+      { title: "無効リンク", resourceId: null, updatedAt: null },
+      { title: "空リンク", resourceId: null, updatedAt: null },
+    ]);
+    expect(course.assignments).toContainEqual(expect.objectContaining({
+      kind: "test", contentsId: "11", dueAt: "2026-11-01T00:00:00+09:00",
     }));
   });
 

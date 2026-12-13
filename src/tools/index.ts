@@ -99,8 +99,8 @@ async function fetchTaskList(deps: ToolDeps, force = false) {
  * 受講登録中コースであることを保証する（保護された内部コンテンツ向けガード）。
  * 受講登録外コースの内部ページ取得を方針上ブロックする。
  */
-async function requireEnrolledCourse(deps: ToolDeps, idnumber: string): Promise<CourseSummary> {
-  const course = (await fetchCourses(deps)).find((c) => c.idnumber === idnumber);
+async function requireEnrolledCourse(deps: ToolDeps, idnumber: string, force = false): Promise<CourseSummary> {
+  const course = (await fetchCourses(deps, force)).find((c) => c.idnumber === idnumber);
   if (!course) {
     throw new AccessBoundaryError(
       `コース ${idnumber} は受講登録中の一覧に見つかりません。` +
@@ -260,7 +260,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ idnumber, refresh }, extra) => {
       try {
         assertToolAllowed("get_course", extra);
-        const course = await requireEnrolledCourse(deps, idnumber);
+        const course = await requireEnrolledCourse(deps, idnumber, refresh === true);
         const detail = await fetchCourseDetail(deps, idnumber, refresh === true);
         // 出力を軽量化: download_material は内部で resourceId から再取得するため、
         // ここでは要点のみ返す（objectName 等の内部パスは出力しない）。
