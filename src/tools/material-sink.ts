@@ -40,8 +40,8 @@ async function resolveDest(destPath: string | undefined, fileName: string): Prom
   }
   // 相対パスは既定ダウンロードディレクトリ基準で解決する。
   const dest = resolve(downloadsDir(), destPath);
-  // 末尾がスラッシュの場合と既存のディレクトリには、元のファイル名を付ける。
-  if (destPath.endsWith("/") || (await isDirectory(dest))) {
+  // 末尾がスラッシュ・"."・".." の場合と既存のディレクトリには、元のファイル名を付ける。
+  if (/(?:^|\/)\.{0,2}$/.test(destPath) || (await isDirectory(dest))) {
     return join(dest, fileName);
   }
   return dest;

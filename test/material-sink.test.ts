@@ -73,3 +73,17 @@ it.each([
   expect(await readFile(expected())).toEqual(buffer);
   expect(await readdir(join(root, "cwd"))).toEqual([]);
 });
+
+it("既定ディレクトリが未作成の状態で '.' を指定してもディレクトリとして保存する", async () => {
+  const freshDir = join(root, "fresh-downloads");
+  vi.stubEnv("UTOL_MCP_DOWNLOADS_DIR", freshDir);
+  const sink = new LocalFileSink();
+
+  const first = await sink.deliver({ buffer, fileName, bytes: buffer.length }, { destPath: "." });
+  const second = await sink.deliver({ buffer, fileName: "next.pdf", bytes: buffer.length }, {});
+
+  expect(first).toEqual({ delivery: "saved", saved: join(freshDir, fileName), fileName, bytes: buffer.length });
+  expect(second).toEqual({ delivery: "saved", saved: join(freshDir, "next.pdf"), fileName: "next.pdf", bytes: buffer.length });
+  expect(await readFile(join(freshDir, fileName))).toEqual(buffer);
+  expect(await readFile(join(freshDir, "next.pdf"))).toEqual(buffer);
+});
