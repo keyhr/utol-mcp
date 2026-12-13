@@ -8,6 +8,8 @@ import * as session from "../src/browser/session.js";
 import { CacheStore } from "../src/cache/store.js";
 import { UTOL_ORIGIN, UTOL_PATHS } from "../src/config.js";
 import { createMcpServer } from "../src/mcp/server.js";
+import { parseCourse } from "../src/parsers/course.js";
+import { parseHeaderAnnouncements, parseHeaderUpdates } from "../src/parsers/header.js";
 import { LocalFileSink } from "../src/tools/material-sink.js";
 
 const idnumber = "2099_TEST_SAMPLE_01";
@@ -71,12 +73,12 @@ describe("get_announcement", () => {
     browser = await chromium.launch();
   });
 
+  // Playwright は Chromium の終了を最大30秒待つ。後片付けの前に Vitest が打ち切らないようにする。
   afterAll(async () => {
     await browser?.close();
-  });
+  }, 35_000);
 
-  beforeEach(async () => {
-    detailRequests.length = 0;
+  async function openCourseFixture() {
     const context = await browser.newContext();
     // ブラウザ内の通信はすべて合成応答に閉じ、詳細取得の ID の組を記録する。
     await context.route("**/*", async (route) => {
@@ -99,7 +101,12 @@ describe("get_announcement", () => {
       }
       return route.abort();
     });
-    vi.spyOn(session, "launchContext").mockResolvedValue(context);
+    return context;
+  }
+
+  beforeEach(async () => {
+    detailRequests.length = 0;
+    vi.spyOn(session, "launchContext").mockImplementation(openCourseFixture);
     client = new UtolClient();
     server = createMcpServer({ client, cache, materialSink: new LocalFileSink() });
     vi.spyOn(client, "getHtml").mockImplementation(async (path) => {
@@ -119,6 +126,7 @@ describe("get_announcement", () => {
     await server.close();
     await client.close();
     vi.restoreAllMocks();
+    expect(browser.contexts().length).toBe(0);
   });
 
   async function call(name: string, args: Record<string, string> = {}) {
@@ -166,5 +174,46 @@ describe("get_announcement", () => {
     const result = await call("get_announcement", { idnumber, contentId: "invalid" });
     expect(result.isError).toBe(true);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("お知らせの掲載日時", () => {
+  it("ヘッダーは件名中の日付を掲載日時にせず、専用欄の日時だけを使う", () => {
+    const html = `
+      <div id="ctrl_menu_info">
+        <a class="header-control-colomn" data1="2001" data2="${idnumber}"><span class="info_title">2099/01/20 休講のお知らせ</span></a>
+        <a class="header-control-colomn" data1="2002" data2="${idnumber}"><span class="info_title">${title}</span><span class="info_date">2099/01/10 10:00</span></a>
+        <a class="header-control-colomn" data1="2005" data2="${idnumber}"><span class="info_title"><span class="event-date">2099/01/20</span> 休講のお知らせ</span></a>
+      </div>
+      <div id="ctrl_menu_notification">
+        <a class="header-control-colomn" href="/updateinfo/transition?module=info&amp;idnumber=${idnumber}">2099/01/09 08:30 お知らせが更新されました</a>
+      </div>`;
+    expect(parseHeaderAnnouncements(html).map((a) => a.postedAt)).toEqual([null, "2099-01-10T10:00:00+09:00", null]);
+    expect(parseHeaderUpdates(html).map((u) => u.at)).toEqual(["2099-01-09T08:30:00+09:00"]);
+  });
+
+  it("講義のお知らせは掲載期間の開始日時を掲載日時にする", () => {
+    const html = `
+      <div id="informationList">
+        <div class="course-result-list">
+          <a class="course-view-information-name" onclick="InfoDetailCourseTop(event,2003);">${title}</a>
+          <div class="course-view-information-period"><span>2099/01/11 15:32</span><span class="contents-time-to"></span><span>2099/01/14 09:00</span></div>
+        </div>
+        <div class="course-result-list">
+          <a class="course-view-information-name" onclick="InfoDetailCourseTop(event,2004);">${title}</a>
+          <span class="course-view-information-update">2099/01/05 08:00</span>
+        </div>
+        <div class="course-result-list">
+          <a class="course-view-information-name" onclick="InfoDetailCourseTop(event,2006);">${title}</a>
+          <span class="course-view-information-update-icon">NEW</span>
+          <span class="course-view-information-update">2099/01/13 08:00</span>
+          <div class="course-view-information-period"><span>2099/01/11 15:32</span><span class="contents-time-to"></span><span>2099/01/14 09:00</span></div>
+        </div>
+      </div>`;
+    expect(parseCourse(html, idnumber).announcements.map((a) => a.postedAt)).toEqual([
+      "2099-01-11T15:32:00+09:00",
+      "2099-01-05T08:00:00+09:00",
+      "2099-01-11T15:32:00+09:00",
+    ]);
   });
 });

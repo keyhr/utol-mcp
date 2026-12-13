@@ -28,7 +28,7 @@ export function parseHeaderAnnouncements(html: string): Announcement[] {
     if (!title) return;
     items.push({
       title,
-      postedAt: normalizeJstDateTime(cleanText($a.find("[class*='date']").text()) || matchDate($a.text())),
+      postedAt: normalizeJstDateTime(cleanText($a.find("[class*='date']").not(".info_title [class*='date']").text())),
       courseIdnumber: $a.attr("data2") ?? null,
       contentId,
       url: null, // InfoDetail(contentId, idnumber) で開く（直接 URL なし）
